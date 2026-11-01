@@ -4,17 +4,25 @@
 const MD_BLOCK = /^(\s*```|#{1,6}\s|>|\s*([-*+]|\d+\.)\s|(---+|\*\*\*+|___+)\s*$)/;
 const MD_TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/;
 const MD_LIST_ITEM = /^(\s*)([-*+]|\d+\.)\s+(.*)$/;
+// [label](url), or a bare url. This runs on escaped text, so a bare url may
+// hold &amp; but ends at any other entity (&quot; &gt;), and not on trailing
+// punctuation or a closing bracket.
+const MD_LINK = /\[([^\]]+)\]\((https?:\/\/[^\s)\0]+)\)|(?<![\w/"=])(https?:\/\/(?:[^\s<*&\0]|&amp;)*(?:[^\s<*&\0.,;:!?)\]]|&amp;))/g;
 
 function mdInline(text) {
-  const code = [];
+  // Generated markup is held aside as \0n\0 so the emphasis passes below can't
+  // rewrite it (an underscore in a url, or _blank, is not italics).
+  const held = [];
+  const hold = (html) => { held.push(html); return `\0${held.length - 1}\0`; };
+  const open = (href) => `<a href="${href}" target="_blank" rel="noopener">`;
   return esc(text)
-    .replace(/`([^`]+)`/g, (_, c) => { code.push(`<code>${c}</code>`); return `\0${code.length - 1}\0`; })
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/`([^`]+)`/g, (_, c) => hold(`<code>${c}</code>`))
+    .replace(MD_LINK, (_, label, href, bare) => (bare ? hold(`${open(bare)}${bare}</a>`) : `${hold(open(href))}${label}${hold("</a>")}`))
     .replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(?<![\w*])\*(?=[^\s*])(.+?)(?<=\S)\*(?![\w*])/g, "<em>$1</em>")
     .replace(/(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)/g, "<em>$1</em>")
     .replace(/~~(.+?)~~/g, "<del>$1</del>")
-    .replace(/\0(\d+)\0/g, (_, i) => code[i]);
+    .replace(/\0(\d+)\0/g, (_, i) => held[i]);
 }
 
 function mdCells(line) {
