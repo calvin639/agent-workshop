@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Console</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot" id="pulse"></span>Agent Console</div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="sessions" class="on">Sessions <span class="badge" id="needs-badge" hidden></span></button>
+    <button data-tab="todos">Todos <span class="badge" id="todos-badge" hidden></span></button>
+    <button data-tab="prs">Pull Requests</button>
+    <button data-tab="github">GitHub</button>
+    <button data-tab="machines">Machines <span class="badge" id="machines-badge" hidden></span></button>
+    <button data-tab="skills">Skills</button>
+    <button data-tab="files">Files</button>
+    <button data-tab="usage">Usage</button>
+  </nav>
+  <div class="links" id="links"></div>
+  <div class="settings" id="settings">
+    <button id="settings-btn" aria-haspopup="true" aria-expanded="false">⚙ Settings</button>
+    <div class="settings-menu" id="settings-menu" hidden>
+      <div class="set-label">Appearance</div>
+      <div class="seg" id="theme-seg"><button data-theme="dark">Dark</button><button data-theme="light">Light</button></div>
+      <div class="set-label">Primary colour</div>
+      <div class="swatches" id="swatches"></div>
+      <label class="small custom-colour">Custom <input type="color" id="accent-custom"></label>
+    </div>
+  </div>
+  <div class="settings bell" id="bell">
+    <button id="bell-btn" aria-haspopup="true" aria-expanded="false" aria-label="Notifications">🔔<span class="badge" id="bell-badge" hidden></span></button>
+    <div class="settings-menu feed-menu" id="feed-menu" hidden>
+      <div class="feed-head"><span class="set-label">Notifications</span><span class="grow"></span><button id="feed-read">Mark all read</button><button id="feed-clear">Clear</button></div>
+      <div id="feed-list"></div>
+    </div>
+  </div>
+</header>
+
+<div class="banner" id="banner" hidden></div>
+
+<main>
+  <!-- Sessions -->
+  <section id="tab-sessions" class="tab on">
+    <aside class="list">
+      <div class="list-head">
+        <button class="primary" id="new-btn">+ New session</button>
+        <textarea id="quick-launch" rows="1" placeholder="Quick launch · Shift+Enter" aria-label="Quick launch: start an agent with this message"></textarea>
+      </div>
+      <div class="counts" id="counts"></div>
+      <div class="search"><input type="search" id="session-search" placeholder="Search chats" aria-label="Search chats"></div>
+      <div id="session-list"></div>
+    </aside>
+    <div class="list-grip" id="list-grip" title="Drag to resize"></div>
+    <article class="detail" id="detail">
+      <div id="panes"></div>
+      <div id="d-composer"></div>
+    </article>
+  </section>
+
+  <section id="tab-todos" class="tab pad">
+    <div class="row-head"><h2>Your todos</h2><span class="small" id="todos-file"></span></div>
+    <form id="todo-form" class="todo-form">
+      <input id="todo-text" maxlength="300" placeholder="Add a todo" aria-label="Add a todo" autocomplete="off">
+      <button class="primary">Add</button>
+    </form>
+    <div class="err" id="todos-error" hidden></div>
+    <div id="todos"></div>
+    <div class="row-head"><h2>Detected</h2><button id="todos-scan">Check now</button></div>
+    <p class="hint" id="todos-scanned"></p>
+    <div id="todos-detected"></div>
+  </section>
+
+  <section id="tab-prs" class="tab pad">
+    <div class="row-head"><h2>Open pull requests</h2><button id="prs-refresh">Refresh</button></div>
+    <div id="prs"></div>
+  </section>
+
+  <section id="tab-github" class="tab pad">
+    <div class="cols">
+      <div>
+        <div class="row-head"><h2>Workflow runs</h2><button id="runs-refresh">Refresh</button></div>
+        <div id="runs"></div>
+      </div>
+      <div>
+        <div class="row-head"><h2>Notifications</h2><button id="notes-refresh">Refresh</button></div>
+        <div id="notes"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-machines" class="tab pad">
+    <div class="row-head"><h2>Machines</h2><button id="machines-refresh">Refresh</button></div>
+    <p class="hint">Machines from <code>machines</code> in <code>~/.agent-console/config.json</code>, checked over SSH: health, systemd timers and failed units, cron entries and Docker containers. <b>Start agent</b> on a failing job hands its logs to your default agent.</p>
+    <div id="machines"></div>
+    <div id="machine-logs" class="viewer" hidden></div>
+  </section>
+
+  <section id="tab-skills" class="tab pad">
+    <p class="hint">Shared skills live in each repo's root <code>.claude/skills/</code>. <b>Install everywhere</b> links one into <code>~/.claude/skills</code> (and the Codex, Pi and <code>~/.agents</code> skill folders when those agents are installed) so every session, in any repo, can use it. Skills marked <span class="tag flow">flow</span> show up as Agent Flows when you start a session.</p>
+    <div id="skills"></div>
+  </section>
+
+  <section id="tab-files" class="tab pad">
+    <div class="row-head">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="file-actions">
+        <select id="files-ws"></select>
+        <label class="button">Upload<input type="file" id="upload" multiple hidden></label>
+      </div>
+    </div>
+    <div class="cols files">
+      <div id="file-list"></div>
+      <div id="file-view" class="viewer"><div class="empty">Select a file.</div></div>
+    </div>
+  </section>
+
+  <section id="tab-usage" class="tab pad">
+    <h2>Plan usage left</h2>
+    <div id="usage-plan"></div>
+    <p class="hint" id="usage-hint"></p>
+    <h2>Per day</h2>
+    <div id="usage-days"></div>
+    <h2>Per session</h2>
+    <div id="usage-sessions"></div>
+  </section>
+</main>
+
+<dialog id="new-dialog">
+  <form method="dialog" id="new-form">
+    <h2>New session</h2>
+    <label>Workspace <select name="workspace" id="new-ws"></select></label>
+    <label>Folder inside it <input name="subdir" placeholder="e.g. apps/web (blank = root)"></label>
+    <label>Agent <select name="agent" id="new-agent"></select></label>
+    <label>Model <select name="model" id="new-model"></select></label>
+    <label>Agent Flow <select name="flow" id="new-flow"><option value="">None: plain session</option></select></label>
+    <label>First message <textarea name="prompt" rows="5" placeholder="What should the agent do?"></textarea></label>
+    <div class="dialog-actions">
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="ok" class="primary">Start</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/markdown.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

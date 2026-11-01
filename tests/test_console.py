@@ -1,0 +1,477 @@
+"""Unit tests: python3 -m unittest discover -s console/tests"""
+
+import json
+import os
+import signal
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from agent_console import discovery, files, skills  # noqa: E402
+from agent_console.service import Console, UserError  # noqa: E402
+from agent_console.discovery import CLOSED, DONE, IN_PROGRESS, NEEDS_INPUT, Transcript, classify  # noqa: E402
+from agent_console.service import Console, UserError  # noqa: E402
+
+
+class JsonStoreStub:
+    def read(self):
+        return {}
+
+    def update(self, fn):
+        fn({})
+
+
+def ev(kind, content, **kw):
+    msg = {"role": kind, "content": content}
+    msg.update(kw.pop("msg", {}))
+    return {"type": kind, "timestamp": "2026-10-30T10:00:00Z", "sessionId": "s1", "cwd": "/w", "gitBranch": "feat", "message": msg, **kw}
+
+
+def usage(i=10, o=5, cr=100, cw=0):
+    return {"input_tokens": i, "output_tokens": o, "cache_read_input_tokens": cr, "cache_creation_input_tokens": cw}
+
+
+class TranscriptTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "s1.jsonl"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write(self, *events, partial=""):
+        with self.path.open("a") as f:
+            for e in events:
+                f.write(json.dumps(e) + "\n")
+            f.write(partial)
+
+    def test_summary_and_usage_dedup(self):
+        a = {"id": "m1", "model": "claude-x", "usage": usage(), "stop_reason": "end_turn"}
+        self.write(
+            {"type": "ai-title", "aiTitle": "Fix the bug"},
+            ev("user", "please fix"),
+            ev("assistant", [{"type": "thinking", "thinking": "."}], msg=a),
+            ev("assistant", [{"type": "text", "text": "done"}], msg=a),  # same API message: count once
+        )
+        t = Transcript(self.path)
+        t.refresh()
+        self.assertEqual(t.title, "Fix the bug")
+        self.assertEqual(t.first_prompt, "please fix")
+        self.assertEqual(t.model, "claude-x")
+        self.assertEqual(t.branch, "feat")
+        self.assertEqual(t.context_tokens, 110)
+        self.assertEqual(t.last_kind, "assistant_text")
+        day = next(iter(t.tokens_by_day.values()))
+        self.assertEqual(day["claude-x"]["output"], 5)
+        self.assertEqual(sum(t.prompts_by_day.values()), 1)
+
+    def test_incremental_with_partial_line(self):
+        line = json.dumps(ev("user", "first"))
+        self.write(partial=line[:20])
+        t = Transcript(self.path)
+        t.refresh()
+        self.assertEqual(t.first_prompt, "")
+        with self.path.open("a") as f:
+            f.write(line[20:] + "\n")
+        t.refresh()
+        self.assertEqual(t.first_prompt, "first")
+        self.write(ev("user", "second"))
+        t.refresh()
+        self.assertEqual(t.last_prompt, "second")
+        self.assertEqual(sum(t.prompts_by_day.values()), 2)
+
+    def test_pending_tools_and_questions(self):
+        ask = {"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which DB?", "options": [{"label": "Postgres"}, {"label": "SQLite"}]}]}}
+        self.write(ev("user", "go"), ev("assistant", [ask], msg={"id": "m1", "stop_reason": "tool_use"}))
+        t = Transcript(self.path)
+        t.refresh()
+        q = t.pending_question()
+        self.assertEqual(q["kind"], "question")
+        self.assertEqual(q["options"], ["Postgres", "SQLite"])
+        self.write(ev("user", [{"type": "tool_result", "tool_use_id": "t1", "content": "Postgres"}]))
+        t.refresh()
+        self.assertIsNone(t.pending_question())
+        self.assertEqual(sum(t.prompts_by_day.values()), 1)  # tool results are not prompts
+
+    def test_sidechain_and_meta_ignored(self):
+        self.write(ev("user", "real"), ev("user", "sub", isSidechain=True), ev("user", "<command-name>/x</command-name>"), ev("user", "meta", isMeta=True))
+        t = Transcript(self.path)
+        t.refresh()
+        self.assertEqual(t.last_prompt, "real")
+
+
+class ClassifyTest(unittest.TestCase):
+    def t(self, last_kind="assistant_text", pending=None, updated=None):
+        t = Transcript(Path("/dev/null"))
+        t.last_kind, t.last_stop = last_kind, "end_turn"
+        t.updated = updated if updated is not None else time.time()
+        t.pending = pending or {}
+        return t
+
+    def test_buckets(self):
+        now = time.time()
+        self.assertEqual(classify(self.t(), None, None, now)[0], CLOSED)
+        self.assertEqual(classify(self.t(), {"status": "busy"}, None, now)[0], IN_PROGRESS)
+        self.assertEqual(classify(self.t(), {"status": "idle"}, None, now)[0], DONE)
+        self.assertEqual(classify(self.t(), {"status": "waiting_for_input"}, None, now)[0], NEEDS_INPUT)
+
+    def test_permission_prompt_on_screen(self):
+        b, q = classify(self.t(), {"status": "idle"}, "Bash: ls\nDo you want to proceed?\n❯ 1. Yes", time.time())
+        self.assertEqual(b, NEEDS_INPUT)
+        self.assertTrue(q["text"])
+
+    def test_pending_tool_while_not_busy(self):
+        now = time.time()
+        pend = {"x": {"name": "Bash", "input": {"command": "rm -rf /tmp/x"}, "ts": now - 10}}
+        b, q = classify(self.t("assistant_tool", pend), {"status": "idle"}, None, now)
+        self.assertEqual(b, NEEDS_INPUT)
+        self.assertIn("rm -rf", q["detail"])
+        # While busy, a pending tool is just a running tool.
+        self.assertEqual(classify(self.t("assistant_tool", pend), {"status": "busy"}, None, now)[0], IN_PROGRESS)
+
+    def test_herdr_state_wins_but_questions_outrank_it(self):
+        now = time.time()
+        live = {"status": "idle"}
+        self.assertEqual(classify(self.t(), live, None, now, "working")[0], IN_PROGRESS)
+        self.assertEqual(classify(self.t(), live, None, now, "blocked")[0], NEEDS_INPUT)
+        self.assertEqual(classify(self.t(), {"status": "busy"}, None, now, "done")[0], DONE)
+        ask = {"x": {"name": "AskUserQuestion", "input": {"questions": [{"question": "Which?", "options": []}]}, "ts": now}}
+        self.assertEqual(classify(self.t("assistant_tool", ask), live, None, now, "idle")[0], NEEDS_INPUT)
+        # "unknown" falls back to the screen and transcript.
+        b, _ = classify(self.t(), live, "Do you want to proceed?\n❯ 1. Yes", now, "unknown")
+        self.assertEqual(b, NEEDS_INPUT)
+        self.assertEqual(classify(self.t(), None, None, now, "working")[0], CLOSED)
+
+    def test_pane_for_pid_walks_ancestors(self):
+        from agent_console.mux import Mux
+        panes = [{"pane_id": "w1:p2", "pids": [500, 400]}, {"pane_id": "%1", "pids": [900]}]
+        self.assertEqual(Mux.pane_for_pid(700, panes, {700: 650, 650: 400})["pane_id"], "w1:p2")
+        self.assertEqual(Mux.pane_for_pid(901, panes, {901: 900})["pane_id"], "%1")
+        self.assertIsNone(Mux.pane_for_pid(42, panes, {42: 1}))
+
+
+class FilesTest(unittest.TestCase):
+    def test_safe_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "a"))
+            self.assertEqual(files.safe_path(d, "a"), Path(d).resolve() / "a")
+            for bad in ("../etc", "a/../../x", "/../../etc/passwd"):
+                with self.assertRaises(PermissionError):
+                    files.safe_path(d, bad)
+            os.symlink("/etc", os.path.join(d, "link"))
+            with self.assertRaises(PermissionError):
+                files.safe_path(d, "link/passwd")
+
+
+class SkillsTest(unittest.TestCase):
+    def test_install_uninstall_and_refuse_real_dirs(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as repo:
+            os.environ["AGENT_CONSOLE_CLAUDE_HOME"] = home
+            skills.OTHER_AGENT_DIRS = []  # never touch the real ~/.codex etc.
+            sk = Path(repo) / ".claude" / "skills" / "ship-pr"
+            sk.mkdir(parents=True)
+            (sk / "SKILL.md").write_text("---\nname: ship-pr\ndescription: Ship it\nflow: true\n---\nbody\n")
+            ws = [{"name": "mono", "path": repo}]
+            data = skills.scan(ws)
+            s = data["repos"][0]["shared"][0]
+            self.assertTrue(s["flow"])
+            self.assertFalse(s["installed"])
+            skills.install(ws, "mono", "ship-pr")
+            self.assertTrue(skills.scan(ws)["repos"][0]["shared"][0]["installed"])
+            skills.uninstall("ship-pr")
+            self.assertFalse((Path(home) / "skills" / "ship-pr").exists())
+            self.assertTrue(sk.exists())
+            (Path(home) / "skills" / "real").mkdir(parents=True)
+            with self.assertRaises(ValueError):
+                skills.uninstall("real")
+            with self.assertRaises(ValueError):
+                skills.install(ws, "mono", "../x")
+            del os.environ["AGENT_CONSOLE_CLAUDE_HOME"]
+
+
+class ModelTest(unittest.TestCase):
+    def setUp(self):
+        self.c = Console.__new__(Console)
+        self.c.cfg = {
+            "claude_cmd": "claude",
+            "agents": {"other": "other"},
+            "default_agent": "claude",
+            "models": {"claude": ["haiku", "sonnet"]},
+            "default_models": {"claude": "sonnet"},
+        }
+        self.c.settings = JsonStoreStub()
+        self.launched = []
+        self.c._launch = lambda cwd, extra, *a, **k: self.launched.append(extra)
+        self.c.workspace_path = lambda *a: "/w"
+
+    def test_new_chat_defaults_to_sonnet(self):
+        self.c.new_session("w", "", "", "", "")
+        self.assertEqual(self.launched[0][2:4], ["--model", "sonnet"])
+
+    def test_chosen_model_is_used(self):
+        self.c.new_session("w", "", "", "haiku", "")
+        self.assertEqual(self.launched[0][2:4], ["--model", "haiku"])
+
+    def test_task_buttons_use_the_default_model(self):
+        self.c.names = JsonStoreStub()
+        self.c._start_task("/w", "fix it", "t", "win")
+        self.assertIn("sonnet", self.launched[0])
+
+    def test_model_not_in_the_list_is_refused(self):
+        with self.assertRaises(UserError):
+            self.c.new_session("w", "", "", "gpt", "")
+
+    def test_agent_with_no_models_gets_no_flag(self):
+        self.c.new_session("w", "", "hi", "", "", "other")
+        self.assertEqual(self.launched[0], ["hi"])
+
+
+class SearchTest(unittest.TestCase):
+    def test_every_word_must_match(self):
+        self.assertEqual(discovery.search_score("deploy lambda", "Deploy site", "", "fix it", "done")[0], 0)
+        self.assertGreater(discovery.search_score("deploy lambda", "Deploy site", "", "the lambda", "")[0], 0)
+
+    def test_words_match_from_their_start(self):
+        self.assertEqual(discovery.search_score("pi", "Fix the api", "")[0], 0)
+        self.assertGreater(discovery.search_score("pi", "Fix the pipeline", "")[0], 0)
+
+    def test_title_outranks_prompt_outranks_reply(self):
+        title = discovery.search_score("webhook", "Webhook fix", "")[0]
+        prompt = discovery.search_score("webhook", "Other", "", "the webhook", "")[0]
+        reply = discovery.search_score("webhook", "Other", "", "", "the webhook")[0]
+        self.assertGreater(title, prompt)
+        self.assertGreater(prompt, reply)
+
+    def test_snippet_shows_the_match_unless_the_title_has_it(self):
+        self.assertIn("webhook", discovery.search_score("webhook", "Other", "", "", "x " * 50 + "the webhook failed")[1])
+        self.assertEqual(discovery.search_score("webhook", "Webhook fix", "", "webhook", "")[1], "")
+
+    def test_transcript_keeps_chat_text(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.jsonl"
+            rows = [ev("user", "find the bug"), ev("assistant", [{"type": "text", "text": "found it"}])]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+            t = Transcript(p)
+            t.refresh()
+            self.assertIn("find the bug", t.prompt_text)
+            self.assertIn("found it", t.reply_text)
+
+
+class ConversationTest(unittest.TestCase):
+    def test_tool_results_attach_to_calls(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.jsonl"
+            rows = [
+                ev("user", "hi"),
+                ev("assistant", [{"type": "text", "text": "running"}, {"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": "ls"}}]),
+                ev("user", [{"type": "tool_result", "tool_use_id": "t", "content": [{"type": "text", "text": "a.txt"}]}]),
+            ]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+            items = discovery.read_conversation(p)
+            self.assertEqual([i["kind"] for i in items], ["text", "text", "tool"])
+            self.assertEqual(items[2]["result"], "a.txt")
+            self.assertEqual(items[2]["summary"], "ls")
+
+
+FAKE_SYSTEMCTL = """#!/bin/sh
+case "$*" in
+  *"--type=timer"*) echo "backup.timer loaded active waiting Nightly backup"; echo "prices.timer loaded active waiting Fetch prices";;
+  *"--failed"*) echo "printer.service loaded failed failed Print server";;
+  "show backup.timer"*) printf 'Unit=backup.service\\nLastTriggerUSec=Thu 2026-10-30 02:00:00 GMT\\nNextElapseUSecRealtime=Fri 2026-10-31 02:00:00 GMT\\nActiveState=active\\n';;
+  "show backup.service"*) printf 'Result=exit-code\\nExecMainStatus=1\\nActiveState=failed\\nDescription=Nightly backup\\n';;
+  "show prices.timer"*) printf 'Unit=prices.service\\nLastTriggerUSec=n/a\\nNextElapseUSecRealtime=\\nActiveState=active\\n';;
+  "show prices.service"*) printf 'Result=success\\nExecMainStatus=0\\nActiveState=inactive\\nDescription=Fetch prices\\n';;
+  "show printer.service"*) printf 'Result=exit-code\\nDescription=Print server\\nExecMainStatus=2\\n';;
+esac
+"""
+FAKE_DOCKER = """#!/bin/sh
+case "$1" in
+  ps) echo '{"Names":"homeassistant","Image":"ha:stable","State":"running","Status":"Up 3 days"}'
+      echo '{"Names":"scraper","Image":"scraper:1","State":"exited","Status":"Exited (1) 2 hours ago"}';;
+  logs) echo "scraper log line";;
+esac
+"""
+
+
+class MachinesTest(unittest.TestCase):
+    def setUp(self):
+        from agent_console import machines
+
+        self.m = machines
+        machines._cache.clear()
+        self.bin = tempfile.TemporaryDirectory()
+        for name, body in (("systemctl", FAKE_SYSTEMCTL), ("docker", FAKE_DOCKER),
+                           ("crontab", "#!/bin/sh\necho '# m h dom mon dow command'\necho 'SHELL=/bin/bash'\necho '*/5 * * * * /home/pi/ping.sh'\n"),
+                           ("journalctl", "#!/bin/sh\necho \"journal for $2\"\n")):
+            f = Path(self.bin.name) / name
+            f.write_text(body)
+            f.chmod(0o755)
+        self.old_path = os.environ["PATH"]
+        os.environ["PATH"] = self.bin.name + os.pathsep + self.old_path
+        self.ms = [{"name": "pi", "ssh": "local"}]
+
+    def tearDown(self):
+        os.environ["PATH"] = self.old_path
+        self.bin.cleanup()
+
+    def test_probe_finds_every_kind_of_job(self):
+        st = self.m.status(self.ms, "pi")
+        self.assertTrue(st["ok"], st)
+        jobs = {j["name"]: j for j in st["jobs"]}
+        self.assertTrue(jobs["backup.service"]["failed"])
+        self.assertEqual(jobs["backup.service"]["kind"], "timer")
+        self.assertFalse(jobs["prices.service"]["failed"])
+        self.assertTrue(jobs["printer.service"]["failed"])
+        self.assertIn("*/5 * * * * /home/pi/ping.sh", jobs)
+        self.assertNotIn("SHELL=/bin/bash", jobs)
+        self.assertTrue(jobs["scraper"]["failed"])
+        self.assertFalse(jobs["homeassistant"]["failed"])
+        if os.path.exists("/proc/meminfo"):  # the probe reads Linux's /proc
+            self.assertIn("mem", st)
+
+    def test_logs_and_name_guard(self):
+        self.assertIn("journal for backup.service", self.m.logs(self.ms, "pi", "timer", "backup.service"))
+        self.assertIn("scraper log line", self.m.logs(self.ms, "pi", "docker", "scraper"))
+        with self.assertRaises(self.m.MachineError):
+            self.m.logs(self.ms, "pi", "timer", "x; rm -rf ~")
+        with self.assertRaises(self.m.MachineError):
+            self.m.status(self.ms, "nope")
+
+    def test_unreachable_machine_is_reported_not_raised(self):
+        st = self.m.status([{"name": "gone", "ssh": "nobody@203.0.113.1"}], "gone")
+        self.assertFalse(st["ok"])
+        self.assertTrue(st["error"])
+
+
+class CloseTest(unittest.TestCase):
+    def console(self, row, entry):
+        c = Console.__new__(Console)
+        c.sessions = lambda: {"sessions": [row]}
+        c.disc = mock.Mock()
+        c.disc.registry.return_value = {row["id"]: entry} if entry else {}
+        c.mux = mock.Mock()
+        return c
+
+    def row(self, **kw):
+        return {"id": "session-1", "pane_id": None, "live": False, **kw}
+
+    @mock.patch.object(discovery, "pid_alive", return_value=False)
+    def test_a_pane_session_closes_its_pane(self, _):
+        c = self.console(self.row(pane_id="%1", live=True), {"pid": 42})
+        with mock.patch("os.kill") as kill:
+            c.close("session-1")
+        c.mux.kill.assert_called_once_with("%1")
+        kill.assert_not_called()
+
+    @mock.patch.object(discovery, "pid_alive", return_value=False)
+    @mock.patch.object(discovery, "process_command", return_value="claude --session-id x")
+    def test_a_plain_terminal_session_is_signalled(self, *_):
+        c = self.console(self.row(live=True), {"pid": 42})
+        with mock.patch("os.kill") as kill:
+            c.close("session-1")
+        kill.assert_called_once_with(42, signal.SIGTERM)
+        c.mux.kill.assert_not_called()
+
+    @mock.patch.object(discovery, "process_command", return_value="/usr/bin/vim notes.txt")
+    def test_a_reused_pid_is_left_alone(self, _):
+        c = self.console(self.row(live=True), {"pid": 42})
+        with mock.patch("os.kill") as kill, self.assertRaises(UserError):
+            c.close("session-1")
+        kill.assert_not_called()
+
+    def test_a_closed_session_cannot_be_stopped(self):
+        with self.assertRaises(UserError):
+            self.console(self.row(), None).close("session-1")
+
+    @mock.patch.object(discovery, "pid_alive", return_value=True)
+    @mock.patch("time.sleep")
+    def test_an_agent_that_will_not_exit_is_reported(self, *_):
+        c = self.console(self.row(pane_id="%1", live=True), {"pid": 42})
+        with self.assertRaises(UserError):
+            c.close("session-1")
+
+
+class ConfigTest(unittest.TestCase):
+    def test_token_required(self):
+        from agent_console.config import token_required
+
+        self.assertFalse(token_required({"bind": "127.0.0.1", "token_required": "auto"}))
+        self.assertTrue(token_required({"bind": "0.0.0.0", "token_required": "auto"}))
+        self.assertFalse(token_required({"bind": "0.0.0.0", "token_required": "0"}))
+        self.assertTrue(token_required({"bind": "127.0.0.1", "token_required": "true"}))
+
+
+class SkillLinksTest(unittest.TestCase):
+    def test_links_go_to_every_installed_agent(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as repo:
+            os.environ["AGENT_CONSOLE_CLAUDE_HOME"] = os.path.join(home, ".claude")
+            old = skills.OTHER_AGENT_DIRS
+            os.mkdir(os.path.join(home, ".codex"))  # codex installed, pi not
+            skills.OTHER_AGENT_DIRS = [Path(home) / ".codex" / "skills", Path(home) / ".pi" / "agent" / "skills"]
+            try:
+                sk = Path(repo) / ".claude" / "skills" / "wi"
+                sk.mkdir(parents=True)
+                (sk / "SKILL.md").write_text("---\nname: wi\ndescription: d\n---\n")
+                ws = [{"name": "mono", "path": repo}]
+                done = skills.install(ws, "mono", "wi")
+                self.assertEqual(len(done), 2)
+                self.assertTrue((Path(home) / ".codex" / "skills" / "wi").is_symlink())
+                self.assertFalse((Path(home) / ".pi").exists())
+                skills.uninstall("wi")
+                self.assertFalse((Path(home) / ".codex" / "skills" / "wi").exists())
+            finally:
+                skills.OTHER_AGENT_DIRS = old
+                del os.environ["AGENT_CONSOLE_CLAUDE_HOME"]
+
+
+class PlanUsageTest(unittest.TestCase):
+    def console(self, events, limits):
+        c = Console.__new__(Console)
+        c.cfg = {"usage_limits": limits}
+        c.limit_store = type("S", (), {"read": lambda self: {}})()
+        t = Transcript(Path("/dev/null"))
+        t.usage_events = events
+        c.disc = mock.Mock(scan=lambda: [t])
+        return c
+
+    def test_five_hour_window_opens_at_first_message_and_week_splits_by_model(self):
+        now = 1_000_000.0
+        h = 3600
+        events = [
+            (now - 20 * h, "claude-opus-5-5", 900),  # an earlier, closed window
+            (now - 2 * h, "claude-opus-5-5", 300),  # opens the live window
+            (now - 1 * h, "claude-sonnet-5-5", 100),
+        ]
+        p = self.console(events, {"five_hour": 1000, "week": 4000}).plan_usage(now)
+        self.assertEqual(p["five_hour"]["used"], 400)
+        self.assertEqual(p["five_hour"]["resets_at"], now + 3 * h)
+        self.assertEqual(p["five_hour"]["left_pct"], 60.0)
+        self.assertEqual(p["week"]["used"], 1300)
+        self.assertEqual({m["model"]: m["share_pct"] for m in p["week"]["by_model"]}, {"opus": 92.3, "sonnet": 7.7})
+
+    def test_expired_window_is_empty(self):
+        now = 1_000_000.0
+        p = self.console([(now - 6 * 3600, "claude-opus-5-5", 500)], {"five_hour": 1000}).plan_usage(now)
+        self.assertEqual(p["five_hour"]["used"], 0)
+        self.assertIsNone(p["five_hour"]["resets_at"])
+
+    def test_calibrating_a_model_sets_its_budget_and_bad_input_is_rejected(self):
+        now = time.time()
+        c = self.console([(now - 60, "claude-opus-5-5", 300), (now - 30, "claude-sonnet-5-5", 100)], {})
+        saved = {}
+        c.limit_store = type("S", (), {"read": lambda self: dict(saved), "update": lambda self, fn: saved.update(fn(dict(saved)))})()
+        c.set_limit("week:opus", 30)  # 300 counted = 30% -> 1000 budget
+        self.assertEqual(saved, {"week:opus": 1000})
+        self.assertEqual(c.plan_usage(now)["week"]["by_model"][0]["left_pct"], 70.0)
+        for key, pct in (("nope", 10), ("week:opus", 0), ("week:haiku", 10)):
+            with self.assertRaises(UserError):
+                c.set_limit(key, pct)
+
+
+if __name__ == "__main__":
+    unittest.main()
