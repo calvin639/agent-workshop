@@ -98,14 +98,22 @@ def process_parents() -> dict[int, int]:
     return parents
 
 
+COMPACT_SUMMARY_START = "This session is being continued from a previous conversation"
+
+
 def is_human_prompt(ev: dict) -> bool:
-    if ev.get("type") != "user" or ev.get("isMeta") or ev.get("isSidechain"):
+    if ev.get("type") != "user" or ev.get("isMeta") or ev.get("isSidechain") or ev.get("isCompactSummary"):
         return False
     content = (ev.get("message") or {}).get("content")
     if isinstance(content, str):
-        return not content.lstrip().startswith("<")  # skip command/system wrappers
+        text = content.lstrip()
+        # skip command/system wrappers and the handoff summary written after compaction
+        return not text.startswith("<") and not text.startswith(COMPACT_SUMMARY_START)
     if isinstance(content, list):
-        return any(c.get("type") == "text" for c in content) and not any(c.get("type") == "tool_result" for c in content)
+        if any(c.get("type") == "tool_result" for c in content):
+            return False
+        texts = [c.get("text", "") for c in content if c.get("type") == "text"]
+        return bool(texts) and not texts[0].lstrip().startswith(COMPACT_SUMMARY_START)
     return False
 
 

@@ -104,6 +104,19 @@ class TranscriptTest(unittest.TestCase):
         t.refresh()
         self.assertEqual(t.last_prompt, "real")
 
+    def test_compaction_summary_is_not_a_prompt(self):
+        summary = "This session is being continued from a previous conversation that ran out of context."
+        self.write(
+            ev("user", "real"),
+            ev("user", summary, isCompactSummary=True, isVisibleInTranscriptOnly=True),
+            ev("user", summary),  # older transcripts carry no flag, only the wording
+        )
+        t = Transcript(self.path)
+        t.refresh()
+        self.assertEqual(t.last_prompt, "real")
+        self.assertNotIn("continued from a previous", t.prompt_text)
+        self.assertEqual(sum(t.prompts_by_day.values()), 1)
+
 
 class ClassifyTest(unittest.TestCase):
     def t(self, last_kind="assistant_text", pending=None, updated=None):
@@ -276,6 +289,15 @@ class ConversationTest(unittest.TestCase):
             self.assertEqual([i["kind"] for i in items], ["text", "text", "tool"])
             self.assertEqual(items[2]["result"], "a.txt")
             self.assertEqual(items[2]["summary"], "ls")
+
+    def test_compaction_summary_is_hidden(self):
+        summary = "This session is being continued from a previous conversation that ran out of context."
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.jsonl"
+            rows = [ev("user", "hi"), ev("user", summary, isCompactSummary=True), ev("user", summary), ev("user", "go on")]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+            items = discovery.read_conversation(p)
+            self.assertEqual([i["text"] for i in items], ["hi", "go on"])
 
 
 FAKE_SYSTEMCTL = """#!/bin/sh
