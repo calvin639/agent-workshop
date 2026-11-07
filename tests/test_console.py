@@ -99,7 +99,7 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual(sum(t.prompts_by_day.values()), 1)  # tool results are not prompts
 
     def test_sidechain_and_meta_ignored(self):
-        self.write(ev("user", "real"), ev("user", "sub", isSidechain=True), ev("user", "<command-name>/x</command-name>"), ev("user", "meta", isMeta=True))
+        self.write(ev("user", "real"), ev("user", "sub", isSidechain=True), ev("user", "meta", isMeta=True))
         t = Transcript(self.path)
         t.refresh()
         self.assertEqual(t.last_prompt, "real")
@@ -298,6 +298,21 @@ class ConversationTest(unittest.TestCase):
             p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
             items = discovery.read_conversation(p)
             self.assertEqual([i["text"] for i in items], ["hi", "go on"])
+
+    def test_slash_commands_show_as_user_messages(self):
+        wrap = "<command-message>wrapup</command-message>\n<command-name>/wrapup</command-name>"
+        withargs = "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>"
+        stdout = "<local-command-stdout>Set model</local-command-stdout>"
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.jsonl"
+            quoted = ev("user", "please explain <command-name>/x</command-name>")
+            meta = dict(ev("user", wrap), isMeta=True)
+            rows = [ev("user", wrap), dict(ev("user", "expanded skill text"), isMeta=True), ev("user", withargs), ev("user", stdout), meta]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+            items = discovery.read_conversation(p)
+            self.assertEqual([i["text"] for i in items], ["/wrapup", "/model opus"])
+            self.assertIsNone(discovery.slash_command_text(quoted))
+            self.assertTrue(all(i["role"] == "user" for i in items))
 
 
 FAKE_SYSTEMCTL = """#!/bin/sh

@@ -101,7 +101,31 @@ def process_parents() -> dict[int, int]:
 COMPACT_SUMMARY_START = "This session is being continued from a previous conversation"
 
 
+_COMMAND_NAME = re.compile(r"\A\s*(?:<command-message>.*?</command-message>\s*)?<command-name>\s*(/?[^<\s]+)\s*</command-name>", re.S)
+_COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+
+
+def slash_command_text(ev: dict) -> str | None:
+    """"/name args" if this event is the transcript's record of a typed slash command."""
+    if ev.get("type") != "user" or ev.get("isMeta") or ev.get("isSidechain") or ev.get("isCompactSummary"):
+        return None
+    content = (ev.get("message") or {}).get("content")
+    if isinstance(content, list):
+        content = "\n".join(c.get("text", "") for c in content if c.get("type") == "text")
+    if not isinstance(content, str):
+        return None
+    m = _COMMAND_NAME.match(content)
+    if not m:
+        return None
+    name = m.group(1) if m.group(1).startswith("/") else "/" + m.group(1)
+    a = _COMMAND_ARGS.search(content)
+    args = a.group(1).strip() if a else ""
+    return f"{name} {args}".strip()
+
+
 def is_human_prompt(ev: dict) -> bool:
+    if slash_command_text(ev):
+        return True
     if ev.get("type") != "user" or ev.get("isMeta") or ev.get("isSidechain") or ev.get("isCompactSummary"):
         return False
     content = (ev.get("message") or {}).get("content")
@@ -221,7 +245,7 @@ class Transcript:
                         self.pending.pop(c.get("tool_use_id"), None)
                         self.last_kind = "tool_result"
             if is_human_prompt(ev):
-                text = text_of(content).strip()
+                text = (slash_command_text(ev) or text_of(content)).strip()
                 self.first_prompt = self.first_prompt or text[:300]
                 self.last_prompt = text[:300]
                 self.prompt_text += text + "\n"
@@ -429,7 +453,7 @@ def read_conversation(path: Path, limit: int = 300) -> list[dict]:
         content = msg.get("content")
         if ev["type"] == "user":
             if is_human_prompt(ev):
-                items.append({"role": "user", "kind": "text", "text": text_of(content), "ts": ts})
+                items.append({"role": "user", "kind": "text", "text": slash_command_text(ev) or text_of(content), "ts": ts})
             elif isinstance(content, list):
                 for c in content:
                     if c.get("type") == "tool_result" and c.get("tool_use_id") in by_tool:
