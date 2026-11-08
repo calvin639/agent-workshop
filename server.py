@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agent_console import files, github, machines, skills  # noqa: E402
+from agent_console import files, github, grills, machines, skills  # noqa: E402
 from agent_console.config import console_home, load_config, login_token, token_required  # noqa: E402
 from agent_console.mux import MuxError  # noqa: E402
 from agent_console.service import Console, UserError  # noqa: E402
@@ -125,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
             self.error(400, str(e))
         except (PermissionError, FileNotFoundError) as e:
             self.error(404 if isinstance(e, FileNotFoundError) else 403, str(e) or type(e).__name__)
-        except (github.GhError, MuxError, machines.MachineError, ValueError) as e:
+        except (github.GhError, MuxError, machines.MachineError, grills.GrillError, ValueError) as e:
             self.error(400, str(e))
         except Exception as e:  # keep serving; show the error on the page
             traceback.print_exc()
@@ -214,6 +214,29 @@ def route(h: Handler, method: str, path: str, q: dict):
         if "default_agent" in b:
             c.set_default_agent(str(b["default_agent"]))
         return h.json({"ok": True, "default_agent": c.default_agent()})
+
+    # ── grills ───────────────────────────────────────────────────────────────
+    if method == "GET" and path == "/api/grills":
+        return h.json({"grills": c.grills.list()})
+    if method == "POST" and path == "/api/grills":
+        b = h.body()
+        return h.json(c.create_grill(str(b.get("title", "")), b.get("questions"), str(b.get("session_id", "")), str(b.get("cwd", ""))))
+    gm = re.match(r"^/api/grills/([a-f0-9]{8,32})(?:/([a-z]+))?$", path)
+    if gm:
+        gid, action = gm.groups()
+        if method == "GET" and not action:
+            return h.json(c.grills.get(gid))
+        if method == "POST":
+            b = h.body()
+            if action == "round":
+                return h.json(c.grills.add_round(gid, b.get("questions")))
+            if action == "answer":
+                return h.json(c.grills.answer(gid, str(b.get("question", "")), b.get("answer")))
+            if action == "send":
+                return h.json(c.send_grill(gid))
+            if action == "delete":
+                c.grills.delete(gid)
+                return h.json({"ok": True})
 
     # ── todos ────────────────────────────────────────────────────────────────
     if method == "GET" and path == "/api/todos":

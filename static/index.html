@@ -11,6 +11,7 @@
   <div class="brand"><span class="dot" id="pulse"></span>Agent Console</div>
   <nav class="tabs" id="tabs">
     <button data-tab="sessions" class="on">Sessions <span class="badge" id="needs-badge" hidden></span></button>
+    <button data-tab="grill">Grill <span class="badge" id="grill-badge" hidden></span></button>
     <button data-tab="todos">Todos <span class="badge" id="todos-badge" hidden></span></button>
     <button data-tab="prs">Pull Requests</button>
     <button data-tab="github">GitHub</button>
@@ -58,6 +59,15 @@
       <div id="panes"></div>
       <div id="d-composer"></div>
     </article>
+  </section>
+
+  <!-- Grill -->
+  <section id="tab-grill" class="tab">
+    <aside class="list">
+      <div class="list-head"><b>Grill sessions</b></div>
+      <div id="grill-list"></div>
+    </aside>
+    <article class="detail" id="grill-detail"><div class="empty">Select a grill session.</div></article>
   </section>
 
   <section id="tab-todos" class="tab pad">
@@ -146,5 +156,6 @@
 
 <script src="/static/markdown.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/grill.js"></script>
 </body>
 </html>

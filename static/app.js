@@ -86,6 +86,7 @@ function showTab(name) {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + name));
   if (name === "todos") loadTodos();
+  if (name === "grill") loadGrills();
   if (name === "prs") loadPrs();
   if (name === "github") { loadRuns(); loadNotes(); }
   if (name === "machines") loadMachines();
@@ -445,6 +446,7 @@ function renderComposer(s) {
         <textarea id="reply" style="height:${state.replyHeight}px"></textarea>
         <div class="keys">
           ${["Enter", "Escape", "Up", "Down", "Tab", "ShiftTab", "1", "2", "3", "y", "n", "CtrlC"].map((k) => `<button data-key="${k}">${{ Escape: "Esc", ShiftTab: "⇧Tab", CtrlC: "Ctrl-C", Up: "↑", Down: "↓" }[k] || k}</button>`).join("")}
+          <button data-say="/wrapup" title="Run /wrapup: save this session's lessons to memory and propose skills">Wrap up</button>
           <span class="grow"></span><button class="primary" id="send">Send</button>
         </div></div>`;
       const ta = $("#reply");
@@ -1205,6 +1207,8 @@ async function pollGithub() {
   if (state.meta.machines.length) loadMachines();
   loadTodos();
   setInterval(loadTodos, 60000);
+  loadGrills();
+  routeGrillHash(); // a #grill/<id> link opens that session
   checkPlan();
   setInterval(checkPlan, 60000);
   pollGithub();

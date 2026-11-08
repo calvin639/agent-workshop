@@ -11,7 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import discovery, github, machines, skills, todos
+from . import discovery, github, grills, machines, skills, todos
 from .mux import Mux, MuxError
 from .config import DEFAULT_ROOT, JsonStore, console_home
 
@@ -35,6 +35,7 @@ class Console:
         self.launched = JsonStore("launched.json", {})
         self.links = JsonStore("quick-links.json", [])
         self.mux = Mux(cfg)
+        self.grills = grills.Grills()
         self.settings = JsonStore("settings.json", {})
         self.todos = todos.Todos(DEFAULT_ROOT / cfg.get("todo_file", "TODO.md"), cfg["github_repos"], cfg.get("todo_scan_minutes", 5))
 
@@ -352,6 +353,25 @@ class Console:
             return sorted(s)
 
         self.archive.update(upd)
+
+    # ── grill sessions ───────────────────────────────────────────────────────
+    def create_grill(self, title: str, questions, session_id: str = "", cwd: str = "") -> dict:
+        """Store a grill. Without a session id, the agent is the most recently
+        active live session in `cwd`."""
+        if not session_id and cwd:
+            live = [r for r in self.sessions()["sessions"] if r["live"] and r["pane_id"] and r["cwd"] == cwd]
+            if live:
+                session_id = max(live, key=lambda r: r["updated"])["id"]
+        if session_id:
+            self.check_id(session_id)
+        return self.grills.create(title, questions, session_id, cwd)
+
+    def send_grill(self, gid: str) -> dict:
+        g, todo = self.grills.pending(gid)
+        if not g.get("session_id"):
+            raise UserError("This grill has no agent session to send to. Copy the answers into the chat yourself.")
+        self.send(g["session_id"], self.grills.message(g, todo))
+        return self.grills.mark_sent(gid, [q["id"] for q in todo])
 
     def _local_repo(self, repo: str) -> str:
         if not REPO_RE.match(repo or ""):

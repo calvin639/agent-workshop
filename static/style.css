@@ -335,3 +335,37 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 .feed-item.bad .ft { color: var(--bad); }
 .feed-item.low .ft { color: var(--needs); }
 .feed-empty { padding: 16px; color: var(--muted); text-align: center; font-size: 12px; }
+
+.d-question { flex: none; max-height: 45%; overflow: auto; padding-bottom: 6px; }
+.d-question:empty { display: none; }
+.question .qh { display: inline-block; font-size: 11px; padding: 1px 8px; margin-bottom: 4px; border-radius: 10px; background: var(--needs); color: var(--on-accent); font-weight: 600; }
+.choices { display: grid; gap: 6px; margin-top: 8px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 8px 10px; }
+.choice:hover { border-color: var(--accent); }
+.choice.on { border-color: var(--accent); background: var(--panel-2); }
+.choice .num { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--line); }
+.choice small { display: block; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.prompt-text { white-space: pre-wrap; max-height: 200px; overflow: auto; margin: 6px 0; padding: 6px 8px; background: #0b0c10; color: #c9ced8; border-radius: 6px; }
+.question .other { display: flex; gap: 6px; margin-top: 8px; }
+.question .other input { flex: 1; }
+
+/* Grill tab */
+.grill-head, .grill-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--panel); }
+.grill-head { border-bottom: 1px solid var(--line); }
+.grill-foot { border-top: 1px solid var(--line); flex-wrap: wrap; }
+.grill-head h2 { margin: 0; font-size: 16px; }
+.grill-head .grow, .grill-foot .grow { flex: 1; }
+.grill-qs { flex: 1; overflow: auto; padding: 14px 16px; display: grid; gap: 14px; align-content: start; }
+.gq { margin: 0; max-width: 860px; width: 100%; }
+.gq.done { border-color: var(--done); background: var(--panel); }
+.gq.sent { opacity: .65; border-color: var(--line); background: var(--panel); }
+.gq .qt { color: var(--text); font-size: 15px; }
+.gq .gbody { margin-top: 6px; color: var(--text); }
+.gq .choice { background: var(--panel-2); }
+.choice .rec { margin-left: 8px; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 10px; background: var(--done); color: var(--on-accent); vertical-align: 1px; }
+.choice:disabled { cursor: default; }
+.gq .other input.on { border-color: var(--accent); }
+.gq .other button.on { border-color: var(--accent); background: var(--panel-2); }
+.small-btn { font-size: 12px; padding: 2px 8px; }
+.bad-text { color: var(--bad); }
+#tab-grill .list { width: 300px; }
