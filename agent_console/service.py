@@ -308,6 +308,62 @@ class Console:
         except MuxError as e:
             raise UserError(str(e))
 
+    def interrupt(self, sid: str) -> dict:
+        """Stop a busy agent's turn and rewind its conversation to before the last message.
+
+        Escape stops the turn; Claude Code's own rewind (Escape twice, pick the last
+        message, "Restore conversation") then drops that message and everything after
+        it from the agent's context, and Ctrl-C clears the text it puts back in the
+        input box. The caller shows that text for editing. Never restores code.
+        """
+        self.check_id(sid)
+        pane = self._pane(sid)
+        row = next((r for r in self.sessions()["sessions"] if r["id"] == sid), None)
+        if not row or row.get("bucket") != discovery.IN_PROGRESS:
+            return {"rewound": False}
+
+        def press(*keys: str) -> None:
+            try:
+                for k in keys:
+                    self.mux.send_key(pane, k)
+                    time.sleep(0.3)
+            except MuxError as e:
+                raise UserError(str(e))
+
+        def wait_for(test, what: str) -> str:
+            for _ in range(40):
+                screen = self.mux.capture(pane)
+                if test(screen):
+                    return screen
+                time.sleep(0.15)
+            press("Escape")  # back out of whatever screen we are stuck on
+            raise UserError(f"Interrupted, but couldn't rewind: {what}. Your last message is still in the chat.")
+
+        press("Escape")
+        wait_for(lambda s: "Interrupted" in s, "the agent didn't acknowledge the interrupt")
+        press("Escape", "Escape")
+        wait_for(lambda s: "Rewind" in s, "the rewind screen didn't open")
+        press("Up", "Enter")
+        confirm = wait_for(lambda s: re.search(r"^\s*\W?\s*\d\.\s*Restore conversation\s*$", s, re.M) is not None, "no 'Restore conversation' option")
+        number = re.search(r"^\s*\W?\s*(\d)\.\s*Restore conversation\s*$", confirm, re.M).group(1)
+        press(number)
+        wait_for(lambda s: "Rewind" not in s and "Restore conversation" not in s, "the rewind didn't finish")
+
+        def typed() -> str:
+            lines = [ln.strip() for ln in self.mux.capture(pane).splitlines() if ln.lstrip().startswith("\u276f")]
+            return lines[-1][1:].strip() if lines else ""
+
+        # The restored message takes a moment to appear. Only clear it once it is there:
+        # Ctrl-C on an empty box would arm "press again to exit".
+        for _ in range(15):
+            if typed():
+                press("CtrlC")
+                break
+            time.sleep(0.15)
+        if typed():
+            raise UserError("Rewound, but the input box still has text: clear it in the terminal before sending.")
+        return {"rewound": True}
+
     def close(self, sid: str) -> None:
         self.check_id(sid)
         row = next((r for r in self.sessions()["sessions"] if r["id"] == sid), None)

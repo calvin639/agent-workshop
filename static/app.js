@@ -178,7 +178,7 @@ function sessionRow(s) {
 
 function rowAction(s) {
   const busy = state.rowBusy.has(s.id) ? " disabled" : "";
-  if (s.live || s.pane_id) return `<button class="row-act stop" data-act="close" title="Stop this agent"${busy}><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1"/></svg></button>`;
+  if (s.pane_id) return `<button class="row-act pause" data-act="interrupt" title="Interrupt this agent and take back your last message to edit it"${busy}><svg viewBox="0 0 10 10"><rect x="1.5" y="1" width="2.5" height="8" rx=".5"/><rect x="6" y="1" width="2.5" height="8" rx=".5"/></svg></button>` + `<button class="row-act stop" data-act="close" title="Stop this agent"${busy}><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1"/></svg></button>`;
   if (s.no_transcript) return "";
   return `<button class="row-act play" data-act="resume" title="Restart this session with its full conversation"${busy}><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg></button>`;
 }
@@ -187,7 +187,9 @@ async function rowAct(id, action) {
   if (state.rowBusy.has(id)) return;
   state.rowBusy.add(id);
   renderList();
-  await act(() => api("POST", `/api/sessions/${id}/${action}`, {}));
+  let result;
+  await act(async () => { result = await api("POST", `/api/sessions/${id}/${action}`, {}); });
+  if (action === "interrupt" && result?.rewound) await editLastMessage(id);
   // A resumed agent takes a moment to show up as live.
   if (action === "resume") await new Promise((done) => setTimeout(done, 800));
   state.rowBusy.delete(id);
@@ -400,6 +402,7 @@ function renderPane(view, s) {
   actions.push(`<button data-a="rename">Rename</button>`);
   if (!s.live) actions.push(`<button data-a="resume" class="primary">Resume</button>`);
   actions.push(`<button data-a="archive">${s.archived ? "Unarchive" : "Archive"}</button>`);
+  if (s.pane_id) actions.push(`<button data-a="interrupt">Interrupt</button>`);
   if (s.pane_id) actions.push(`<button data-a="close" class="warn">Stop agent</button>`);
   const actHtml = actions.join("");
   const actEl = $(".d-actions", el);
@@ -465,6 +468,20 @@ function renderComposer(s) {
   }
   const ta = $("#reply");
   if (ta) ta.placeholder = `Reply to ${s.title}. Shift+Enter sends · Enter for a new line`;
+}
+
+// After an interrupt, put your last message in the reply box to edit and resend.
+async function editLastMessage(id) {
+  if (current()?.id !== id) return;
+  const ta = $("#reply");
+  if (!ta || ta.value.trim()) return; // keep a draft you already started
+  let data;
+  try { data = await api("GET", `/api/sessions/${id}/conversation`); } catch { return; }
+  const last = data.items.filter((it) => it.role === "user" && it.kind === "text" && !it.text.startsWith("[Request interrupted")).pop();
+  if (!last || current()?.id !== id || ta.value.trim()) return;
+  ta.value = last.text;
+  localSet("draft." + id, ta.value);
+  ta.focus();
 }
 
 async function sendReply() {
@@ -533,6 +550,7 @@ $("#detail").addEventListener("click", async (e) => {
   if (a === "rename") startRename(s.id, $(".d-title", pane));
   if (a === "archive") act(() => api("POST", `/api/sessions/${s.id}/archive`, { archived: !s.archived }).then(pollSessions));
   if (a === "resume") act(() => api("POST", `/api/sessions/${s.id}/resume`, {}).then(() => setTimeout(pollSessions, 800)));
+  if (a === "interrupt") rowAct(s.id, "interrupt");
   if (a === "close" && confirm("Stop this agent? Its terminal closes and the process ends; the conversation stays readable.")) {
     act(() => api("POST", `/api/sessions/${s.id}/close`, {}).then(pollSessions));
   }

@@ -433,6 +433,55 @@ class Discovery:
         return None
 
 
+def discarded_events(lines: list[str]) -> set[int]:
+    """Line numbers of events on a branch that a later message rewound away from.
+
+    Claude Code appends to the transcript on rewind: the discarded message and its
+    replies stay in the file, and the next message points back at an earlier parent.
+    Following parent links from the latest message gives the live branch. A human
+    prompt that is off that branch but descends from it was superseded: it and
+    everything below it is discarded. Nothing else is touched, so parallel tool
+    results, older history and transcripts without uuids are shown in full.
+    """
+    events: list[tuple[int, dict]] = []
+    for n, raw in enumerate(lines):
+        try:
+            ev = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(ev, dict) and ev.get("uuid"):
+            events.append((n, ev))
+    by_uuid = {ev["uuid"]: ev for _, ev in events}
+    leaf = next((ev for _, ev in reversed(events) if ev.get("type") in ("user", "assistant") and not ev.get("isSidechain")), None)
+    if leaf is None:
+        return set()
+    live: set[str] = set()
+    cur = leaf["uuid"]
+    while cur in by_uuid and cur not in live:
+        live.add(cur)
+        cur = by_uuid[cur].get("parentUuid")
+
+    def forks_from_live(ev: dict) -> bool:
+        cur, seen = ev.get("parentUuid"), set()
+        while cur in by_uuid and cur not in seen:
+            if cur in live:
+                return True
+            seen.add(cur)
+            cur = by_uuid[cur].get("parentUuid")
+        return False
+
+    dead: set[str] = set()
+    out: set[int] = set()
+    for n, ev in events:
+        if ev["uuid"] in live:
+            continue
+        if ev.get("parentUuid") in dead:
+            dead.add(ev["uuid"]); out.add(n)
+        elif ev.get("type") == "user" and not ev.get("isSidechain") and is_human_prompt(ev) and forks_from_live(ev):
+            dead.add(ev["uuid"]); out.add(n)
+    return out
+
+
 def read_conversation(path: Path, limit: int = 300) -> list[dict]:
     """The readable conversation: prompts, replies and tool calls with results."""
     items: list[dict] = []
@@ -441,7 +490,10 @@ def read_conversation(path: Path, limit: int = 300) -> list[dict]:
         lines = path.read_text(errors="replace").splitlines()
     except OSError:
         return items
-    for raw in lines:
+    dead = discarded_events(lines)
+    for n, raw in enumerate(lines):
+        if n in dead:
+            continue
         try:
             ev = json.loads(raw)
         except ValueError:

@@ -194,6 +194,8 @@ def route(h: Handler, method: str, path: str, q: dict):
                 c.send(sid, str(b.get("text", "")))
             elif action == "key":
                 c.key(sid, str(b.get("key", "")))
+            elif action == "interrupt":
+                return h.json({"ok": True, **c.interrupt(sid)})
             elif action == "resume":
                 return h.json(c.resume(sid))
             elif action == "close":

@@ -335,6 +335,40 @@ esac
 """
 
 
+class RewoundBranchTest(unittest.TestCase):
+    """Claude Code appends on rewind: the discarded branch stays in the file."""
+
+    def convo(self, events):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "s.jsonl"
+            f.write_text("\n".join(json.dumps(e) for e in events))
+            return [i["text"] for i in discovery.read_conversation(f) if i["kind"] == "text"]
+
+    def e(self, kind, text, uuid, parent):
+        content = text if kind == "user" else [{"type": "text", "text": text}]
+        return ev(kind, content, uuid=uuid, parentUuid=parent)
+
+    def test_a_discarded_branch_is_left_out(self):
+        events = [
+            self.e("user", "hello", "u1", None), self.e("assistant", "hi", "a1", "u1"),
+            self.e("user", "tell me about Ireland", "u2", "a1"), self.e("assistant", "Ireland is", "a2", "u2"),
+            self.e("user", "[Request interrupted by user]", "u3", "a2"),
+            self.e("user", "tell me about Denmark", "u4", "a1"), self.e("assistant", "Denmark is", "a3", "u4"),
+        ]
+        self.assertEqual(self.convo(events), ["hello", "hi", "tell me about Denmark", "Denmark is"])
+
+    def test_before_the_edit_is_sent_the_discarded_message_is_still_shown(self):
+        events = [
+            self.e("user", "hello", "u1", None), self.e("assistant", "hi", "a1", "u1"),
+            self.e("user", "tell me about Ireland", "u2", "a1"), self.e("assistant", "Ireland is", "a2", "u2"),
+        ]
+        self.assertEqual(self.convo(events), ["hello", "hi", "tell me about Ireland", "Ireland is"])
+
+    def test_a_transcript_without_uuids_is_shown_in_full(self):
+        events = [ev("user", "one"), ev("assistant", [{"type": "text", "text": "two"}]), ev("user", "three")]
+        self.assertEqual(self.convo(events), ["one", "two", "three"])
+
+
 class MachinesTest(unittest.TestCase):
     def setUp(self):
         from agent_console import machines
@@ -431,6 +465,105 @@ class CloseTest(unittest.TestCase):
         c = self.console(self.row(pane_id="%1", live=True), {"pid": 42})
         with self.assertRaises(UserError):
             c.close("session-1")
+
+
+PROMPT = "\u2500" * 20 + "\n\u276f {}\n" + "\u2500" * 20 + "\n  auto mode on"
+INTERRUPTED = "\u23bf  Interrupted \u00b7 What should Claude do instead?\n" + PROMPT.format("")
+PICKER = "  Rewind\n\n  Restore the code and/or conversation to the point before\u2026\n\n    hello\n    No code changes\n\n    write a story\n    No code changes\n\n  \u276f (current)\n\n  Enter to continue \u00b7 Esc to cancel"
+
+
+def confirm(options):
+    lines = "\n".join(("  \u276f " if i == 0 else "    ") + f"{i + 1}. {o}" for i, o in enumerate(options))
+    return "  Rewind\n\n  Confirm you want to restore to the point before you sent this message:\n\n" + lines
+
+
+class FakeAgentPane:
+    """Just enough of Claude Code's terminal to drive an interrupt and rewind."""
+
+    def __init__(self, options=("Restore conversation", "Summarize from here", "Summarize up to here", "Never mind"), picker=True):
+        self.options, self.picker, self.keys, self.state = options, picker, [], "working"
+
+    def send_key(self, pane, key):
+        self.keys.append(key)
+        st = self.state
+        if key == "Escape" and st == "working":
+            self.state = "interrupted"
+        elif key == "Escape" and st == "interrupted":
+            self.state = "esc1"
+        elif key == "Escape" and st == "esc1":
+            self.state = "picker" if self.picker else "interrupted"
+        elif key == "Escape":
+            self.state = "interrupted"
+        elif key == "Up" and st == "picker":
+            self.state = "picked"
+        elif key == "Enter" and st == "picked":
+            self.state = "confirm"
+        elif key.isdigit() and st == "confirm":
+            self.state = "restored" if self.options[int(key) - 1] == "Restore conversation" else "confirm"
+        elif key == "CtrlC" and st == "restored":
+            self.state = "cleared"
+
+    def capture(self, pane, lines=0):
+        return {
+            "working": PROMPT.format(""), "interrupted": INTERRUPTED, "esc1": INTERRUPTED, "picker": PICKER, "picked": PICKER,
+            "confirm": confirm(self.options), "restored": PROMPT.format("write a story"), "cleared": PROMPT.format(""),
+        }[self.state]
+
+
+@mock.patch("time.sleep")
+class InterruptTest(unittest.TestCase):
+    def console(self, row, pane=None):
+        c = Console.__new__(Console)
+        c.sessions = lambda: {"sessions": [row]}
+        c.mux = mock.Mock()
+        if pane:
+            c.mux.send_key.side_effect = pane.send_key
+            c.mux.capture.side_effect = pane.capture
+        return c
+
+    def busy(self, **kw):
+        return {"id": "session-1", "pane_id": "%1", "live": True, "bucket": "in_progress", **kw}
+
+    def test_a_busy_session_is_interrupted_and_rewound(self, _):
+        pane = FakeAgentPane()
+        r = self.console(self.busy(), pane).interrupt("session-1")
+        self.assertEqual(r, {"rewound": True})
+        self.assertEqual(pane.keys, ["Escape", "Escape", "Escape", "Up", "Enter", "1", "CtrlC"])
+        self.assertEqual(pane.state, "cleared")
+
+    def test_the_conversation_option_is_picked_even_when_code_can_be_restored(self, _):
+        pane = FakeAgentPane(options=("Restore code and conversation", "Restore conversation", "Restore code", "Never mind"))
+        self.console(self.busy(), pane).interrupt("session-1")
+        self.assertIn("2", pane.keys)
+        self.assertNotIn("1", pane.keys)
+
+    def test_ctrl_c_is_not_sent_when_the_input_box_is_already_empty(self, _):
+        pane = FakeAgentPane()
+        pane.capture_restored = PROMPT.format("")
+        real = pane.capture
+        pane.capture = lambda p, lines=0: PROMPT.format("") if pane.state == "restored" else real(p, lines)
+        self.console(self.busy(), pane).interrupt("session-1")
+        self.assertNotIn("CtrlC", pane.keys)
+
+    def test_an_idle_session_is_left_alone(self, _):
+        pane = FakeAgentPane()
+        r = self.console(self.busy(bucket="done"), pane).interrupt("session-1")
+        self.assertEqual(r, {"rewound": False})
+        self.assertEqual(pane.keys, [])
+
+    def test_a_session_without_a_pane_cannot_be_interrupted(self, _):
+        for live in (True, False):
+            c = self.console({"id": "session-1", "pane_id": None, "live": live, "bucket": "in_progress"})
+            with self.assertRaises(UserError):
+                c.interrupt("session-1")
+            c.mux.send_key.assert_not_called()
+
+    def test_a_missing_rewind_screen_backs_out(self, _):
+        pane = FakeAgentPane(picker=False)
+        with self.assertRaises(UserError):
+            self.console(self.busy(), pane).interrupt("session-1")
+        self.assertEqual(pane.keys[-1], "Escape")
+        self.assertNotIn("CtrlC", pane.keys)
 
 
 class ConfigTest(unittest.TestCase):

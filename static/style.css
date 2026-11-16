@@ -100,6 +100,8 @@ main { flex: 1; min-height: 0; }
 .row-act svg { width: 10px; height: 10px; fill: currentColor; }
 .row-act.stop { color: var(--bad); }
 .row-act.play { color: var(--done); }
+.row-act.pause { color: var(--needs); right: 34px; }
+.srow:has(.row-act.pause) { padding-right: 60px; }
 .row-act:hover { background: color-mix(in srgb, currentColor 22%, transparent); }
 .row-act:disabled { opacity: .4; cursor: progress; }
 .srow:hover { background: var(--panel-2); }
