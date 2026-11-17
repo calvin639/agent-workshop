@@ -450,13 +450,14 @@ function renderComposer(s) {
         <div class="keys">
           ${["Enter", "Escape", "Up", "Down", "Tab", "ShiftTab", "1", "2", "3", "y", "n", "CtrlC"].map((k) => `<button data-key="${k}">${{ Escape: "Esc", ShiftTab: "⇧Tab", CtrlC: "Ctrl-C", Up: "↑", Down: "↓" }[k] || k}</button>`).join("")}
           <button data-say="/wrapup" title="Run /wrapup: save this session's lessons to memory and propose skills">Wrap up</button>
-          <span class="grow"></span><button class="primary" id="send">Send</button>
+          <span class="grow"></span><button id="mic" title="Dictate: speak instead of typing" aria-pressed="false" hidden>🎤</button><button class="primary" id="send">Send</button>
         </div></div>`;
       const ta = $("#reply");
       const draftKey = "draft." + s.id;
       ta.value = localGet(draftKey) || "";
       ta.addEventListener("input", () => localSet(draftKey, ta.value));
       ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(); } });
+      setupMic(ta, draftKey);
       if (refocus) ta.focus();
     } else if (mode === "external") {
       el.innerHTML = `<div class="note">This session runs in a plain terminal, so you can watch it here but not type into it. Sessions started in Herdr or from this console can be controlled here; to take this one over, quit it there and press Resume.</div>`;
@@ -468,6 +469,40 @@ function renderComposer(s) {
   }
   const ta = $("#reply");
   if (ta) ta.placeholder = `Reply to ${s.title}. Shift+Enter sends · Enter for a new line`;
+}
+
+// Dictation: the mic button types what you say into the reply box (browser speech recognition).
+function setupMic(ta, draftKey) {
+  const btn = $("#mic");
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!btn || !SR) return; // unsupported browser: the button stays hidden
+  btn.hidden = false;
+  let rec = null;
+  const stop = () => { if (rec) rec.stop(); };
+  btn.addEventListener("click", () => {
+    if (rec) return stop();
+    rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = navigator.language || "en-US";
+    const base = ta.value;
+    const sep = base && !/\s$/.test(base) ? " " : "";
+    let finalText = "";
+    rec.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finalText += t; else interim += t;
+      }
+      ta.value = base + sep + (finalText + interim).trimStart();
+      localSet(draftKey, ta.value);
+    };
+    rec.onerror = (e) => { if (e.error === "not-allowed") alert("Microphone access was blocked. Allow it in your browser's site settings."); };
+    rec.onend = () => { rec = null; btn.classList.remove("rec"); btn.setAttribute("aria-pressed", "false"); ta.focus(); };
+    rec.start();
+    btn.classList.add("rec");
+    btn.setAttribute("aria-pressed", "true");
+  });
 }
 
 // After an interrupt, put your last message in the reply box to edit and resend.

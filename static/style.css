@@ -371,3 +371,5 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 .small-btn { font-size: 12px; padding: 2px 8px; }
 .bad-text { color: var(--bad); }
 #tab-grill .list { width: 300px; }
+#mic.rec { background: #c0392b; color: #fff; border-color: #c0392b; animation: micpulse 1.2s infinite; }
+@keyframes micpulse { 50% { opacity: .6; } }
