@@ -330,8 +330,8 @@ function viewFor(id) {
       </div>
       <div class="d-actions"></div>
     </div>
-    <div class="d-question"></div>
     <div class="d-body"><div class="convo"></div></div>
+    <div class="d-question"></div>
     <div class="screen-panel" hidden>
       <button class="screen-bar" data-a="screen" aria-expanded="false"><i></i> Live terminal</button>
       <div class="screen-grip" title="Drag to resize" hidden></div>
@@ -425,6 +425,15 @@ function renderQuestion(view, s) {
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   if (!q) { el.innerHTML = ""; return; }
+  if (q.questions?.length && s.pane_id) {
+    el.innerHTML = `<div class="question askq">${q.questions.map((x, qi) => `<fieldset data-qi="${qi}" data-multi="${x.multi ? 1 : 0}">
+      ${x.header ? `<span class="qh">${esc(x.header)}</span>` : ""}<div class="qt">${esc(x.text)}${x.multi ? ` <span class="small">(pick any)</span>` : ""}</div>
+      ${x.options.map((o, oi) => `<label class="qopt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${qi}" value="${oi}"><span><b>${esc(o.label)}</b>${o.description ? `<div class="small">${esc(o.description)}</div>` : ""}</span></label>`).join("")}
+    </fieldset>`).join("")}
+    <div class="opts"><button class="primary" data-a="submit-answers">Submit answers</button></div>
+    <div class="small" style="margin-top:6px">Submit replays the choices as keystrokes in the terminal. If it looks off, use the terminal panel and the arrow buttons below.</div></div>`;
+    return;
+  }
   const opts = (q.options || []).map((o, i) => `<button data-key="${i + 1}">${i + 1}. ${esc(o)}</button>`).join("");
   const permission = q.kind === "permission" || q.kind === "plan" || q.kind === "prompt";
   el.innerHTML = `<div class="question">
@@ -573,6 +582,7 @@ $("#detail").addEventListener("click", async (e) => {
   if (b.id === "send") return sendReply();
   if (b.dataset.key) return act(() => api("POST", `/api/sessions/${s.id}/key`, { key: b.dataset.key }).then(() => setTimeout(pollSessions, 300)));
   const a = b.dataset.a;
+  if (a === "submit-answers") return submitAnswers(s, b.closest(".askq"), !!s.question?.screen);
   if (a === "screen") {
     const view = views.get(s.id);
     const pins = [pinBottom($(".convo", pane)), pinBottom($(".screen", pane))];
@@ -1269,3 +1279,27 @@ async function pollGithub() {
   // Warm the PR cache so sessions can show their PR.
   if (state.meta.gh) api("GET", "/api/prs").catch(() => {});
 })();
+
+// Answer a multi-question prompt: walk the terminal's own menu with keys.
+// Single choice: move down to it and press Enter (which moves to the next question).
+// Multi choice: move down to each ticked option and press Space, then Right for the next question.
+// A last Enter confirms on the Submit tab.
+async function submitAnswers(s, box, screenMode) {
+  const keys = [];
+  box.querySelectorAll("fieldset").forEach((fs) => {
+    const multi = fs.dataset.multi === "1";
+    const picked = [...fs.querySelectorAll("input")].map((inp, i) => (inp.checked ? i : -1)).filter((i) => i >= 0);
+    let at = 0;
+    for (const i of picked) {
+      for (; at < i; at++) keys.push("Down");
+      keys.push(multi ? "Space" : "Enter");
+    }
+    keys.push(multi ? "Right" : picked.length ? null : "Right");
+  });
+  if (!screenMode) keys.push("Enter"); // screen mode answers one question at a time
+  for (const k of keys.filter(Boolean)) {
+    await api("POST", `/api/sessions/${s.id}/key`, { key: k });
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  setTimeout(pollSessions, 300);
+}

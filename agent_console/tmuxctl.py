@@ -20,6 +20,7 @@ ALLOWED_KEYS = {
     "Left": "Left",
     "Right": "Right",
     "Tab": "Tab",
+    "Space": "Space",
     "ShiftTab": "BTab",
     "CtrlC": "C-c",
     "y": "y",

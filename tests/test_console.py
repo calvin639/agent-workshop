@@ -85,6 +85,16 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual(t.last_prompt, "second")
         self.assertEqual(sum(t.prompts_by_day.values()), 2)
 
+    def test_question_menu_is_read_off_the_screen(self):
+        from agent_console.discovery import screen_question
+        screen = "←  ☐ Fruits  ✔ Submit  →\n\nWhich fruit?\n\n❯ 1. [ ] Apple\n       Crunchy.\n  2. [ ] Banana\n  3. [ ] Cherry\n\n  Enter to select\n"
+        q = screen_question(screen)
+        self.assertEqual(q["text"], "Which fruit?")
+        self.assertTrue(q["questions"][0]["multi"])
+        self.assertEqual([o["label"] for o in q["questions"][0]["options"]], ["Apple", "Banana", "Cherry"])
+        self.assertEqual(q["questions"][0]["options"][0]["description"], "Crunchy.")
+        self.assertIsNone(screen_question("nothing to answer here"))
+
     def test_pending_tools_and_questions(self):
         ask = {"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which DB?", "options": [{"label": "Postgres"}, {"label": "SQLite"}]}]}}
         self.write(ev("user", "go"), ev("assistant", [ask], msg={"id": "m1", "stop_reason": "tool_use"}))
@@ -93,6 +103,7 @@ class TranscriptTest(unittest.TestCase):
         q = t.pending_question()
         self.assertEqual(q["kind"], "question")
         self.assertEqual(q["options"], ["Postgres", "SQLite"])
+        self.assertEqual(q["questions"], [{"text": "Which DB?", "header": "", "multi": False, "options": [{"label": "Postgres", "description": ""}, {"label": "SQLite", "description": ""}]}])
         self.write(ev("user", [{"type": "tool_result", "tool_use_id": "t1", "content": "Postgres"}]))
         t.refresh()
         self.assertIsNone(t.pending_question())

@@ -146,6 +146,9 @@ class Console:
             if pane:
                 used_panes.add(pane["pane_id"])
             bucket, question = discovery.classify(t, entry, screen, now, mux_state)
+            if bucket == discovery.NEEDS_INPUT and pane and not (question or {}).get("questions"):
+                # No question in the transcript yet: read the menu off the screen.
+                question = discovery.screen_question(screen or self.mux.capture(pane["pane_id"])) or question
             title = names.get(sid) or t.title or t.first_prompt or (entry or {}).get("name") or "New session"
             ctx = t.context_tokens
             rows.append(

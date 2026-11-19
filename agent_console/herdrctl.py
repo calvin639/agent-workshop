@@ -31,6 +31,7 @@ KEYS = {
     "Left": "left",
     "Right": "right",
     "Tab": "tab",
+    "Space": "space",
     "ShiftTab": "shift+tab",
     "CtrlC": "ctrl+c",
     "y": "y",

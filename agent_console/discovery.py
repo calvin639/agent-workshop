@@ -299,10 +299,57 @@ class Transcript:
             if qs:
                 q = qs[0]
                 opts = [o.get("label", "") for o in q.get("options", [])]
-                return {"kind": "question", "text": q.get("question", ""), "options": opts, "since": call["ts"]}
+                full = [
+                    {
+                        "text": x.get("question", ""), "header": x.get("header", ""), "multi": bool(x.get("multiSelect")),
+                        "options": [{"label": o.get("label", ""), "description": o.get("description", "")} for o in x.get("options", [])],
+                    }
+                    for x in qs
+                ]
+                return {"kind": "question", "text": q.get("question", ""), "options": opts, "questions": full, "since": call["ts"]}
         if name == "ExitPlanMode":
             return {"kind": "plan", "text": "Approve the plan?", "detail": (inp.get("plan") or "")[:2000], "options": [], "since": call["ts"]}
         return {"kind": "permission", "text": f"Allow {name}?", "detail": tool_summary(name, inp), "options": [], "since": call["ts"]}
+
+
+_OPT_RE = re.compile(r"^\s*[❯>]?\s*(\d+)\.\s+(\[[ xX✔✓]?\]\s*)?(.+?)\s*$")
+
+
+def screen_question(screen: str | None) -> dict | None:
+    """Read a Claude Code question menu off the terminal screen.
+
+    The transcript may not hold the question while it waits, but the screen always
+    does: the question, then numbered options (with [ ] boxes
+    when several can be ticked) and an indented description under each.
+    """
+    lines = [ln.rstrip() for ln in (screen or "").splitlines()]
+    first = next((i for i, ln in enumerate(lines) if _OPT_RE.match(ln)), None)
+    if first is None:
+        return None
+    # The question text is the nearest non-empty line above the first option.
+    qi = next((i for i in range(first - 1, -1, -1) if lines[i].strip()), None)
+    if qi is None:
+        return None
+    text = lines[qi].strip()
+    options, multi = [], False
+    for ln in lines[first:]:
+        m = _OPT_RE.match(ln)
+        if m:
+            multi = multi or m.group(2) is not None
+            options.append({"label": m.group(3), "description": ""})
+        elif options and ln.startswith("   ") and ln.strip() and not ln.strip().startswith(("Enter", "Esc", "↑", "Tab")):
+            d = options[-1]["description"]
+            options[-1]["description"] = (d + " " + ln.strip()).strip()
+        elif options and not ln.strip():
+            continue
+        elif options and not ln.startswith(" "):
+            break
+    if len(options) < 2 and not multi:
+        return None
+    return {
+        "kind": "question", "text": text, "options": [o["label"] for o in options], "screen": True,
+        "questions": [{"text": text, "header": "", "multi": multi, "options": options}],
+    }
 
 
 HERDR_BUCKETS = {"working": IN_PROGRESS, "idle": DONE, "done": DONE}

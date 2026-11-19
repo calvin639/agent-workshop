@@ -338,7 +338,7 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 .feed-item.low .ft { color: var(--needs); }
 .feed-empty { padding: 16px; color: var(--muted); text-align: center; font-size: 12px; }
 
-.d-question { flex: none; max-height: 45%; overflow: auto; padding-bottom: 6px; }
+.d-question { flex: none; max-height: 45%; overflow: auto; padding: 6px 0; }
 .d-question:empty { display: none; }
 .question .qh { display: inline-block; font-size: 11px; padding: 1px 8px; margin-bottom: 4px; border-radius: 10px; background: var(--needs); color: var(--on-accent); font-weight: 600; }
 .choices { display: grid; gap: 6px; margin-top: 8px; }
@@ -373,3 +373,7 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 #tab-grill .list { width: 300px; }
 #mic.rec { background: #c0392b; color: #fff; border-color: #c0392b; animation: micpulse 1.2s infinite; }
 @keyframes micpulse { 50% { opacity: .6; } }
+
+.askq fieldset { border: 0; margin: 0 0 10px; padding: 0; }
+.askq .qopt { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; cursor: pointer; }
+.askq .qopt input { margin-top: 3px; }
