@@ -465,7 +465,11 @@ function renderComposer(s) {
       const draftKey = "draft." + s.id;
       ta.value = localGet(draftKey) || "";
       ta.addEventListener("input", () => localSet(draftKey, ta.value));
-      ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(); } });
+      ta.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(); }
+        else if ((e.metaKey || e.ctrlKey) && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.isComposing) { e.preventDefault(); recallSent(s.id, ta, e.key === "ArrowUp" ? -1 : 1); }
+        else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) histPos.delete(s.id); // typing starts a fresh draft
+      });
       setupMic(ta, draftKey);
       if (refocus) ta.focus();
     } else if (mode === "external") {
@@ -477,7 +481,7 @@ function renderComposer(s) {
     }
   }
   const ta = $("#reply");
-  if (ta) ta.placeholder = `Reply to ${s.title}. Shift+Enter sends · Enter for a new line`;
+  if (ta) ta.placeholder = `Reply to ${s.title}. Shift+Enter sends · Enter for a new line · ⌘↑/↓ recalls sent messages`;
 }
 
 // Dictation: the mic button types what you say into the reply box (browser speech recognition).
@@ -514,6 +518,29 @@ function setupMic(ta, draftKey) {
   });
 }
 
+// Cmd/Ctrl+Up/Down in the reply box steps through what you sent to this chat, like rlwrap.
+// Your unsent draft is kept and comes back when you step down past the newest message.
+const histPos = new Map(); // session id -> {i, draft} while browsing
+function sentHistory(id) { try { return JSON.parse(localGet("hist." + id) || "[]"); } catch { return []; } }
+function rememberSent(id, text) {
+  const h = sentHistory(id).filter((t) => t !== text);
+  h.push(text);
+  localSet("hist." + id, JSON.stringify(h.slice(-50)));
+  histPos.delete(id);
+}
+function recallSent(id, ta, dir) {
+  const h = sentHistory(id);
+  const pos = histPos.get(id) || { i: h.length, draft: ta.value };
+  const i = Math.max(0, Math.min(h.length, pos.i + dir));
+  if (!h.length || i === pos.i) return;
+  pos.i = i;
+  histPos.set(id, pos);
+  ta.value = i === h.length ? pos.draft : h[i];
+  if (i === h.length) histPos.delete(id);
+  localSet("draft." + id, ta.value);
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
 // After an interrupt, put your last message in the reply box to edit and resend.
 async function editLastMessage(id) {
   if (current()?.id !== id) return;
@@ -535,6 +562,7 @@ async function sendReply() {
   const text = ta.value;
   await act(async () => {
     await api("POST", `/api/sessions/${s.id}/send`, { text });
+    rememberSent(s.id, text);
     ta.value = "";
     localSet("draft." + s.id, "");
     setTimeout(pollSessions, 300);
