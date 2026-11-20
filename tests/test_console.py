@@ -128,6 +128,15 @@ class TranscriptTest(unittest.TestCase):
         self.assertNotIn("continued from a previous", t.prompt_text)
         self.assertEqual(sum(t.prompts_by_day.values()), 1)
 
+    def test_pasted_message_is_a_prompt(self):
+        pasted = '  <pasted_content id="6479"> okay there are a few things I want to change </pasted_content>'
+        self.assertTrue(discovery.is_human_prompt(ev("user", pasted)))
+        self.assertFalse(discovery.is_human_prompt(ev("user", "<local-command-stdout>ok</local-command-stdout>")))
+        self.write(ev("user", "first"), ev("user", pasted))
+        t = Transcript(self.path)
+        t.refresh()
+        self.assertEqual(sum(t.prompts_by_day.values()), 2)
+
 
 class ClassifyTest(unittest.TestCase):
     def t(self, last_kind="assistant_text", pending=None, updated=None):

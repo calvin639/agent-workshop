@@ -132,7 +132,9 @@ def is_human_prompt(ev: dict) -> bool:
     if isinstance(content, str):
         text = content.lstrip()
         # skip command/system wrappers and the handoff summary written after compaction
-        return not text.startswith("<") and not text.startswith(COMPACT_SUMMARY_START)
+        # a paste (<pasted_content ...>) is the user's own message, not a wrapper
+        wrapper = text.startswith("<") and not text.startswith("<pasted_content")
+        return not wrapper and not text.startswith(COMPACT_SUMMARY_START)
     if isinstance(content, list):
         if any(c.get("type") == "tool_result" for c in content):
             return False

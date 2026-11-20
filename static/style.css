@@ -371,9 +371,10 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 .small-btn { font-size: 12px; padding: 2px 8px; }
 .bad-text { color: var(--bad); }
 #tab-grill .list { width: 300px; }
-#mic.rec { background: #c0392b; color: #fff; border-color: #c0392b; animation: micpulse 1.2s infinite; }
+.mic.rec, #mic.rec { background: #c0392b; color: #fff; border-color: #c0392b; animation: micpulse 1.2s infinite; }
 @keyframes micpulse { 50% { opacity: .6; } }
 
 .askq fieldset { border: 0; margin: 0 0 10px; padding: 0; }
 .askq .qopt { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; cursor: pointer; }
 .askq .qopt input { margin-top: 3px; }
+#quick-mic { flex: 0 0 auto; }

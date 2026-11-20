@@ -485,8 +485,7 @@ function renderComposer(s) {
 }
 
 // Dictation: the mic button types what you say into the reply box (browser speech recognition).
-function setupMic(ta, draftKey) {
-  const btn = $("#mic");
+function setupMic(ta, draftKey, btn = $("#mic")) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!btn || !SR) return; // unsupported browser: the button stays hidden
   btn.hidden = false;
@@ -508,7 +507,7 @@ function setupMic(ta, draftKey) {
         if (e.results[i].isFinal) finalText += t; else interim += t;
       }
       ta.value = base + sep + (finalText + interim).trimStart();
-      localSet(draftKey, ta.value);
+      if (draftKey) localSet(draftKey, ta.value);
     };
     rec.onerror = (e) => { if (e.error === "not-allowed") alert("Microphone access was blocked. Allow it in your browser's site settings."); };
     rec.onend = () => { rec = null; btn.classList.remove("rec"); btn.setAttribute("aria-pressed", "false"); ta.focus(); };
@@ -837,6 +836,10 @@ $("#quick-launch").addEventListener("keydown", (e) => {
     setTimeout(pollSessions, 800);
   }).finally(() => { box.disabled = false; box.focus(); });
 });
+
+// Dictation for the first message: the New session dialog and Quick launch.
+setupMic($("#new-form textarea[name=prompt]"), null, $("#new-mic"));
+setupMic($("#quick-launch"), null, $("#quick-mic"));
 
 // ── todos ─────────────────────────────────────────────────────────────────
 function renderTodos(d) {

@@ -27,6 +27,14 @@ class DictationTest(unittest.TestCase):
         self.assertIn('classList.add("rec")', body)
         self.assertIn("#mic.rec", CSS)
 
+    def test_mic_is_on_the_opening_message_too(self):
+        html = (STATIC / "index.html").read_text()
+        actions = html.split('class="dialog-actions"')[1].split("</div>")[0]
+        self.assertLess(actions.index("Cancel"), actions.index('id="new-mic"'))  # next to Cancel
+        self.assertIn('id="quick-mic"', html)
+        self.assertIn('setupMic($("#new-form textarea[name=prompt]"), null, $("#new-mic"))', JS)
+        self.assertIn('setupMic($("#quick-launch"), null, $("#quick-mic"))', JS)
+
     def test_blocked_mic_reports_an_error(self):
         self.assertIn("not-allowed", JS)
 

@@ -49,6 +49,7 @@
       <div class="list-head">
         <button class="primary" id="new-btn">+ New session</button>
         <textarea id="quick-launch" rows="1" placeholder="Quick launch · Shift+Enter" aria-label="Quick launch: start an agent with this message"></textarea>
+        <button type="button" class="mic" id="quick-mic" title="Dictate: speak instead of typing" aria-pressed="false" hidden>🎤</button>
       </div>
       <div class="counts" id="counts"></div>
       <div class="search"><input type="search" id="session-search" placeholder="Search chats" aria-label="Search chats"></div>
@@ -149,6 +150,7 @@
     <label>First message <textarea name="prompt" rows="5" placeholder="What should the agent do?"></textarea></label>
     <div class="dialog-actions">
       <button value="cancel" formnovalidate>Cancel</button>
+      <button type="button" class="mic" id="new-mic" title="Dictate: speak instead of typing" aria-pressed="false" hidden>🎤</button>
       <button value="ok" class="primary">Start</button>
     </div>
   </form>
