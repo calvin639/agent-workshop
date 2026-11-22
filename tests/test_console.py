@@ -663,5 +663,12 @@ class PlanUsageTest(unittest.TestCase):
                 c.set_limit(key, pct)
 
 
+class ComposerButtonsTest(unittest.TestCase):
+    def test_say_buttons_have_a_click_handler(self):
+        js = (Path(__file__).resolve().parent.parent / "static" / "app.js").read_text()
+        self.assertIn('data-say="/wrapup"', js)
+        self.assertIn("b.dataset.say", js, "data-say buttons render but nothing handles their click")
+
+
 if __name__ == "__main__":
     unittest.main()

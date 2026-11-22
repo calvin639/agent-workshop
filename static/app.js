@@ -607,6 +607,7 @@ $("#detail").addEventListener("click", async (e) => {
   if (b?.dataset.a === "unpin") return closePane(pane.dataset.id);
   if (!s || !b) return;
   if (b.id === "send") return sendReply();
+  if (b.dataset.say) return act(() => api("POST", `/api/sessions/${s.id}/send`, { text: b.dataset.say }).then(() => { rememberSent(s.id, b.dataset.say); setTimeout(pollSessions, 300); }));
   if (b.dataset.key) return act(() => api("POST", `/api/sessions/${s.id}/key`, { key: b.dataset.key }).then(() => setTimeout(pollSessions, 300)));
   const a = b.dataset.a;
   if (a === "submit-answers") return submitAnswers(s, b.closest(".askq"), !!s.question?.screen);
