@@ -485,12 +485,16 @@ function renderComposer(s) {
 }
 
 // Dictation: the mic button types what you say into the reply box (browser speech recognition).
+const dictations = new Map(); // textarea -> stop function while recording
+// Sending ends dictation: abort so late speech results can't refill a box that was just cleared.
+function stopDictation(ta) { dictations.get(ta)?.(); }
 function setupMic(ta, draftKey, btn = $("#mic")) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!btn || !SR) return; // unsupported browser: the button stays hidden
   btn.hidden = false;
   let rec = null;
   const stop = () => { if (rec) rec.stop(); };
+  dictations.set(ta, () => { if (rec) rec.abort(); });
   btn.addEventListener("click", () => {
     if (rec) return stop();
     rec = new SR();
@@ -558,6 +562,7 @@ async function sendReply() {
   const s = current();
   const ta = $("#reply");
   if (!s || !ta || !ta.value.trim()) return;
+  stopDictation(ta);
   const text = ta.value;
   await act(async () => {
     await api("POST", `/api/sessions/${s.id}/send`, { text });
@@ -812,6 +817,7 @@ $("#new-form textarea[name=prompt]").addEventListener("keydown", (e) => {
 $("#new-dialog").addEventListener("close", () => {
   const d = $("#new-dialog");
   if (d.returnValue !== "ok") return;
+  stopDictation($("#new-form textarea[name=prompt]"));
   const f = new FormData($("#new-form"));
   const body = Object.fromEntries(f.entries());
   act(async () => {
@@ -829,6 +835,7 @@ $("#quick-launch").addEventListener("keydown", (e) => {
   const box = e.target;
   const prompt = box.value.trim();
   if (!prompt || box.disabled) return;
+  stopDictation(box);
   box.disabled = true;
   act(async () => {
     const r = await api("POST", "/api/sessions/new", { workspace: state.meta.workspaces[0].name, prompt });
