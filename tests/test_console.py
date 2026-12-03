@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agent_console import discovery, files, skills  # noqa: E402
-from agent_console.service import Console, UserError  # noqa: E402
+from agent_console.service import WAIT_PROMPT, Console, UserError  # noqa: E402
 from agent_console.discovery import CLOSED, DONE, IN_PROGRESS, NEEDS_INPUT, Transcript, classify  # noqa: E402
 from agent_console.service import Console, UserError  # noqa: E402
 
@@ -262,6 +262,64 @@ class ModelTest(unittest.TestCase):
     def test_agent_with_no_models_gets_no_flag(self):
         self.c.new_session("w", "", "hi", "", "", "other")
         self.assertEqual(self.launched[0], ["hi"])
+
+
+class LongFirstMessageTest(unittest.TestCase):
+    """A terminal line holds ~1024 bytes, so a long first message is sent after launch."""
+
+    def setUp(self):
+        self.c = Console.__new__(Console)
+        self.c.cfg = {"claude_cmd": "claude", "agents": {"other": "other"}, "default_agent": "claude",
+                      "models": {}, "default_models": {}}
+        self.c.settings = JsonStoreStub()
+        self.c.names = JsonStoreStub()
+        self.launched, self.deferred = [], []
+        self.c._launch = lambda cwd, extra, *a, **k: (self.launched.append(extra), {"id": "sid", "pane_id": "p1"})[1]
+        self.c._send_when_ready = lambda pane, text: self.deferred.append((pane, text))
+        self.c.workspace_path = lambda *a: "/w"
+
+    def test_short_prompt_goes_on_the_command_line(self):
+        self.c.new_session("w", "", "hi", "", "")
+        self.assertEqual(self.launched[0][-1], "hi")
+        self.assertEqual(self.deferred, [])
+
+    def test_long_prompt_starts_with_wait_then_sends_the_prompt(self):
+        long = "word " * 2000
+        self.c.new_session("w", "", long, "", "")
+        self.assertEqual(self.launched[0][-1], WAIT_PROMPT)
+        self.assertEqual(self.deferred, [("p1", long.strip())])
+
+    def test_long_prompt_with_a_flow_keeps_the_flow_in_the_sent_text(self):
+        long = "x" * 3000
+        self.c.new_session("w", "", long, "", "ship-pr")
+        self.assertEqual(self.deferred[0][1], "/ship-pr " + long)
+
+    def test_other_agents_defer_too(self):
+        self.c.new_session("w", "", "y" * 3000, "", "", "other")
+        self.assertEqual(self.launched[0][-1], WAIT_PROMPT)
+        self.assertEqual(len(self.deferred), 1)
+
+    def test_multibyte_text_counts_bytes_not_characters(self):
+        self.c.new_session("w", "", "é" * 600, "", "")  # 600 chars, 1200 bytes
+        self.assertEqual(self.launched[0][-1], WAIT_PROMPT)
+
+
+class SendWhenReadyTest(unittest.TestCase):
+    def test_waits_for_the_wait_prompt_on_screen_then_sends(self):
+        c = Console.__new__(Console)
+        sent, screens = [], iter(["$ claude", "$ claude", f"> {WAIT_PROMPT}"])
+        c.mux = type("M", (), {"capture": lambda self, p, n: next(screens),
+                               "send_text": lambda self, p, t: sent.append((p, t))})()
+        c._send_when_ready("p1", "the long one", poll=0, settle=0, timeout=5)
+        self.assertEqual(sent, [("p1", "the long one")])
+
+    def test_gives_up_quietly_if_it_never_appears(self):
+        c = Console.__new__(Console)
+        sent = []
+        c.mux = type("M", (), {"capture": lambda self, p, n: "$ ",
+                               "send_text": lambda self, p, t: sent.append(t)})()
+        c._send_when_ready("p1", "x", poll=0, settle=0, timeout=0.05)
+        self.assertEqual(sent, [])
 
 
 class SearchTest(unittest.TestCase):

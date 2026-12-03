@@ -7,6 +7,7 @@ import re
 import shlex
 import signal
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -17,6 +18,10 @@ from .config import DEFAULT_ROOT, JsonStore, console_home
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,64}$")
+# A new pane's terminal takes ~1024 bytes per line until the agent starts, and the first
+# message rides on the launch command line. Past this many bytes it is sent after launch.
+MAX_LAUNCH_LINE = 900
+WAIT_PROMPT = "Wait for instructions."
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -258,6 +263,37 @@ class Console:
         self.launched.update(remember)
         return {"id": sid, "pane_id": pane}
 
+    def _defer_long(self, base: list[str], extra: list[str], prompt: str) -> tuple[list[str], str]:
+        """Swap a first message too long for the launch line for WAIT_PROMPT. Returns (extra, text to send later)."""
+        if not prompt or len(" ".join(shlex.quote(a) for a in base + extra).encode()) <= MAX_LAUNCH_LINE:
+            return extra, ""
+        return extra[:-1] + [WAIT_PROMPT], prompt
+
+    def _send_when_ready(self, pane: str, text: str, poll: float = 0.5, settle: float = 1.5, timeout: float = 90) -> None:
+        """Send `text` once the agent shows it started: its own echo of WAIT_PROMPT is on screen.
+
+        The shell's echo of the launch command also holds WAIT_PROMPT, but quoted; that one means
+        the terminal is still in line mode, where a long line is refused. Retries on a refusal.
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                lines = self.mux.capture(pane, 100).splitlines()
+                if any(WAIT_PROMPT in ln and "'" not in ln and '"' not in ln for ln in lines):
+                    time.sleep(settle)
+                    self.mux.send_text(pane, text)
+                    return
+            except MuxError:
+                pass
+            time.sleep(poll)
+
+    def _launch_with_first_message(self, cwd, base, extra, prompt, name, sid, kind, title) -> dict:
+        extra, later = self._defer_long(base, extra, prompt)
+        r = self._launch(cwd, extra, name, sid, kind, title)
+        if later:
+            threading.Thread(target=self._send_when_ready, args=(r["pane_id"], later), daemon=True).start()
+        return r
+
     def new_session(self, workspace: str, subdir: str, prompt: str, model: str, flow: str, agent: str = "") -> dict:
         cwd = self.workspace_path(workspace, subdir)
         kind = agent or self.default_agent()
@@ -270,7 +306,8 @@ class Console:
                     raise UserError("bad flow name")
                 prompt = f"Use the {flow} skill. {prompt}".strip()
             extra = self._model_args(kind, model) + ([prompt] if prompt else [])
-            return self._launch(cwd, extra, f"{kind}-{uuid.uuid4().hex[:4]}", None, kind, prompt[:60])
+            base = shlex.split(self.agent_kinds()[kind])
+            return self._launch_with_first_message(cwd, base, extra, prompt, f"{kind}-{uuid.uuid4().hex[:4]}", None, kind, prompt[:60])
         sid = str(uuid.uuid4())
         extra = ["--session-id", sid] + self._model_args(kind, model)
         prompt = (prompt or "").strip()
@@ -282,7 +319,7 @@ class Console:
             extra.append(prompt)
         if flow:  # plain sessions get Claude's own title; flows get their task
             self.names.update(lambda d: {**d, sid: prompt[:60]})
-        return self._launch(cwd, extra, (flow or "agent") + "-" + sid[:4], sid)
+        return self._launch_with_first_message(cwd, self.claude_argv(), extra, prompt, (flow or "agent") + "-" + sid[:4], sid, "claude", "")
 
     def resume(self, sid: str) -> dict:
         self.check_id(sid)
