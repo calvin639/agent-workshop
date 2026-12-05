@@ -300,6 +300,11 @@ def route(h: Handler, method: str, path: str, q: dict):
         b = h.body()
         return h.json({"path": skills.adopt(c.cfg["workspaces"], str(b.get("workspace", "")), str(b.get("path", "")))})
 
+    # ── pasted images: saved outside the repo so git never sees them ──────────
+    if method == "PUT" and path == "/api/paste":
+        n = int(h.headers.get("Content-Length") or 0)
+        return h.json({"path": files.save_paste(h.rfile, n, h.headers.get("Content-Type", ""))})
+
     # ── files ────────────────────────────────────────────────────────────────
     if path.startswith("/api/files/"):
         root = ws.get(q.get("ws", ""))

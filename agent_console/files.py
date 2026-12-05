@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import mimetypes
 import os
+import time
+import uuid
 from pathlib import Path
+
+from .config import console_home
 
 HIDDEN = {".git", "node_modules", ".dart_tool", "__pycache__", ".aws-sam", ".ruff_cache", ".DS_Store"}
 MAX_VIEW = 1_000_000
@@ -75,3 +79,28 @@ def save_upload(root: str, rel_dir: str, name: str, stream, length: int) -> str:
             f.write(chunk)
             remaining -= len(chunk)
     return str(dest.relative_to(Path(root).resolve()))
+
+
+PASTE_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+
+
+def save_paste(stream, length: int, mime: str) -> str:
+    """Save a pasted image under ~/.agent-console/pastes (outside every repo, so
+    git never sees it) and return its absolute path for the agent to read."""
+    ext = PASTE_EXT.get((mime or "").split(";")[0].strip().lower())
+    if not ext:
+        raise ValueError("only png, jpeg, gif and webp images can be pasted")
+    if length <= 0 or length > MAX_UPLOAD:
+        raise ValueError("bad image size")
+    d = console_home() / "pastes"
+    d.mkdir(parents=True, exist_ok=True)
+    dest = d.resolve() / f"paste-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}{ext}"
+    remaining = length
+    with dest.open("wb") as f:
+        while remaining > 0:
+            chunk = stream.read(min(65536, remaining))
+            if not chunk:
+                break
+            f.write(chunk)
+            remaining -= len(chunk)
+    return str(dest)

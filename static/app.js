@@ -471,6 +471,7 @@ function renderComposer(s) {
         else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) histPos.delete(s.id); // typing starts a fresh draft
       });
       setupMic(ta, draftKey);
+      setupPaste(ta);
       if (refocus) ta.focus();
     } else if (mode === "external") {
       el.innerHTML = `<div class="note">This session runs in a plain terminal, so you can watch it here but not type into it. Sessions started in Herdr or from this console can be controlled here; to take this one over, quit it there and press Resume.</div>`;
@@ -828,6 +829,29 @@ $("#new-dialog").addEventListener("close", () => {
   });
 });
 
+// Paste an image into a message box: it is saved under ~/.agent-console/pastes
+// (outside every repo, so never in git) and its absolute path is typed in for the agent.
+function setupPaste(box) {
+  box.addEventListener("paste", async (e) => {
+    const imgs = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file" && i.type.startsWith("image/"));
+    if (!imgs.length) return;
+    e.preventDefault();
+    for (const item of imgs) {
+      try {
+        const r = await fetch("/api/paste", { method: "PUT", headers: { "X-Agent-Console": "1", "Content-Type": item.type }, body: item.getAsFile() });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || "paste failed");
+        const at = box.selectionStart ?? box.value.length;
+        const pre = box.value.slice(0, at), post = box.value.slice(box.selectionEnd ?? at);
+        const ins = (pre && !/\s$/.test(pre) ? " " : "") + d.path + " ";
+        box.value = pre + ins + post;
+        box.selectionStart = box.selectionEnd = pre.length + ins.length;
+        box.dispatchEvent(new Event("input"));
+      } catch (err) { banner(err.message); }
+    }
+  });
+}
+
 // Quick launch: a new chat on the default agent, model and workspace.
 $("#quick-launch").addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || !e.shiftKey || e.isComposing) return;
@@ -847,6 +871,8 @@ $("#quick-launch").addEventListener("keydown", (e) => {
 
 // Dictation for the first message: the New session dialog and Quick launch.
 setupMic($("#new-form textarea[name=prompt]"), null, $("#new-mic"));
+setupPaste($("#quick-launch"));
+setupPaste($("#new-form textarea[name=prompt]"));
 setupMic($("#quick-launch"), null, $("#quick-mic"));
 
 // ── todos ─────────────────────────────────────────────────────────────────

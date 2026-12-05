@@ -201,6 +201,28 @@ class FilesTest(unittest.TestCase):
                 files.safe_path(d, "link/passwd")
 
 
+class PasteTest(unittest.TestCase):
+    def test_saves_image_outside_the_repo(self):
+        import io
+        with tempfile.TemporaryDirectory() as home:
+            os.environ["AGENT_CONSOLE_HOME"] = home
+            path = files.save_paste(io.BytesIO(b"\x89PNGdata"), 8, "image/png")
+            self.assertTrue(os.path.isabs(path))
+            self.assertTrue(path.startswith(str(Path(home).resolve() / "pastes")))
+            self.assertTrue(path.endswith(".png"))
+            self.assertEqual(Path(path).read_bytes(), b"\x89PNGdata")
+            self.assertNotEqual(path, files.save_paste(io.BytesIO(b"x"), 1, "image/png"))
+
+    def test_refuses_non_images_and_big_files(self):
+        import io
+        with tempfile.TemporaryDirectory() as home:
+            os.environ["AGENT_CONSOLE_HOME"] = home
+            with self.assertRaises(ValueError):
+                files.save_paste(io.BytesIO(b"x"), 1, "text/html")
+            with self.assertRaises(ValueError):
+                files.save_paste(io.BytesIO(b""), files.MAX_UPLOAD + 1, "image/png")
+
+
 class SkillsTest(unittest.TestCase):
     def test_install_uninstall_and_refuse_real_dirs(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as repo:
