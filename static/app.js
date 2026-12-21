@@ -294,6 +294,31 @@ function closePane(id) {
   setLayout(layout, state.selected === id ? leaves(layout).at(-1) || null : state.selected);
 }
 
+// The chat to switch to, in sidebar order: the next one waiting for you, or any open one if none is.
+function nextChat(sessions, selected, dir) {
+  const open = BUCKETS.filter(([b]) => b !== "closed").flatMap(([b]) => sessions.filter((s) => s.bucket === b && !s.archived));
+  const waiting = open.filter((s) => s.bucket === "needs_input");
+  const list = waiting.some((s) => s.id !== selected) ? waiting : open;
+  const at = list.findIndex((s) => s.id === selected);
+  const i = at < 0 ? (dir > 0 ? 0 : list.length - 1) : (at + dir + list.length) % list.length;
+  return list[i]?.id;
+}
+
+// ⌥↑ / ⌥↓ switch chats. Captured, so the terminal and reply box don't take the keys first.
+document.addEventListener("keydown", (e) => {
+  if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  if (state.tab !== "sessions" || $("#new-dialog").open) return;
+  const id = nextChat(state.sessions, state.selected, e.key === "ArrowDown" ? 1 : -1);
+  if (!id) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const box = $("#reply");
+  if (box) stopDictation(box);
+  openInActive(id);
+  $("#reply")?.focus(); // ready for ⌘B
+  $("#session-list .srow.sel")?.scrollIntoView({ block: "nearest" });
+}, true);
+
 function activate(id) {
   if (state.selected === id) return;
   state.selected = id;
@@ -459,7 +484,7 @@ function renderComposer(s) {
         <div class="keys">
           ${["Enter", "Escape", "Up", "Down", "Tab", "ShiftTab", "1", "2", "3", "y", "n", "CtrlC"].map((k) => `<button data-key="${k}">${{ Escape: "Esc", ShiftTab: "⇧Tab", CtrlC: "Ctrl-C", Up: "↑", Down: "↓" }[k] || k}</button>`).join("")}
           <button data-say="/wrapup" title="Run /wrapup: save this session's lessons to memory and propose skills">Wrap up</button>
-          <span class="grow"></span><button id="mic" title="Dictate: speak instead of typing" aria-pressed="false" hidden>🎤</button><button class="primary" id="send">Send</button>
+          <span class="grow"></span><button id="mic" title="Dictate: speak instead of typing (⌘B)" aria-pressed="false" hidden>🎤</button><button class="primary" id="send">Send</button>
         </div></div>`;
       const ta = $("#reply");
       const draftKey = "draft." + s.id;
@@ -874,6 +899,18 @@ setupMic($("#new-form textarea[name=prompt]"), null, $("#new-mic"));
 setupPaste($("#quick-launch"));
 setupPaste($("#new-form textarea[name=prompt]"));
 setupMic($("#quick-launch"), null, $("#quick-mic"));
+
+// ⌘B starts and stops dictation: the New session dialog or Quick launch when you're in one, else the reply box.
+document.addEventListener("keydown", (e) => {
+  if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || e.key.toLowerCase() !== "b") return;
+  const [box, btn] = $("#new-dialog").open ? [$("#new-form textarea[name=prompt]"), $("#new-mic")]
+    : document.activeElement === $("#quick-launch") ? [$("#quick-launch"), $("#quick-mic")]
+    : [$("#reply"), $("#mic")];
+  if (!box || !btn || btn.hidden) return;
+  e.preventDefault();
+  box.focus(); // so Shift+Enter sends what you just said
+  btn.click();
+});
 
 // ── todos ─────────────────────────────────────────────────────────────────
 function renderTodos(d) {

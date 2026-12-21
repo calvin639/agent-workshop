@@ -32,7 +32,7 @@ re-run it to restart. `python3 console/server.py` runs it in the foreground.
 
 | Tab | Use |
 |---|---|
-| Sessions | Click a chat to open it, double-click its name to rename it, or double-click the rest of its row to open it beside the others: each new chat halves the active panel, tiled like Omarchy. The one input goes to the active panel, which has the coloured border; click a panel to make it active. Read conversations, reply, answer prompts, start, resume, rename and archive sessions. Each chat in the list has a red stop button that ends the agent and moves it to Closed, and each closed chat has a green play button that restarts it with its full conversation. **Quick launch**, next to New session, starts a chat from a message: type it and press Shift+Enter to use the default agent, model and first workspace. Archived chats are at the bottom of the expanded Closed group. **Settings** (top right) switches light and dark and sets the primary colour. Drag the sidebar edge to resize it. Open the live terminal with **Show terminal**: it sits between the conversation and the reply box, and you drag its top edge to resize it. Shift+Enter sends a reply; Enter adds a new line. Paste an image into the reply box, Quick launch or New session message and it is saved to `~/.agent-console/pastes/` (outside every repo, never in git) and its absolute path is typed in for the agent to read. The search box ranks chats by relevance: title first, then project and branch, your messages, then the agent's replies. |
+| Sessions | Click a chat to open it, double-click its name to rename it, or double-click the rest of its row to open it beside the others: each new chat halves the active panel, tiled like Omarchy. The one input goes to the active panel, which has the coloured border; click a panel to make it active. Read conversations, reply, answer prompts, start, resume, rename and archive sessions. Each chat in the list has a red stop button that ends the agent and moves it to Closed, and each closed chat has a green play button that restarts it with its full conversation. **Quick launch**, next to New session, starts a chat from a message: type it and press Shift+Enter to use the default agent, model and first workspace. Archived chats are at the bottom of the expanded Closed group. **Settings** (top right) switches light and dark and sets the primary colour. Drag the sidebar edge to resize it. Open the live terminal with **Show terminal**: it sits between the conversation and the reply box, and you drag its top edge to resize it. Shift+Enter sends a reply; Enter adds a new line. ⌘B starts and stops dictation. ⌥↑ and ⌥↓ switch to the previous or next chat waiting for you (any open chat when none is). Paste an image into the reply box, Quick launch or New session message and it is saved to `~/.agent-console/pastes/` (outside every repo, never in git) and its absolute path is typed in for the agent to read. The search box ranks chats by relevance: title first, then project and branch, your messages, then the agent's replies. |
 | Grill | Grill sessions on the left, the selected one's questions on the right. An agent creates one with `wi grill new <file.json>` and sends you its link (`/#grill/<id>`). Each question is a card of clickable options with the recommended one marked; or type your own answer, or **Defer**. **Send to agent** types all your answers into that agent's chat as one message; later rounds (`wi grill add`) append to the same session. Stored in `~/.agent-console/grills/`. See `specs/console-grill-tab.md`. |
 | Todos | Your list, kept in `TODO.md` at the repo root: every add, tick and delete is committed on the current branch, that file only, and not pushed. **Detected** lists what a scan finds open every 5 minutes (`todo_scan_minutes`): uncommitted changes, unpushed commits, stashes, merged branches, a branch with no PR, failed CI runs, and PRs needing you. Detected items aren't stored and clear themselves once fixed; **Add to todos** keeps one. |
 | Pull Requests | Your open PRs and PRs waiting on your review, with CI, review and comment state. **Start agent** checks the PR out in its own worktree and launches Claude on it. |
@@ -159,6 +159,20 @@ with `wi agent default codex`. The default is what **Quick launch** and the PR, 
 (Sonnet for Claude). Other agents are tracked by their pane, with Herdr's state;
 Claude Code also gets its conversation, model and context, because the console
 reads its transcripts.
+
+### Antigravity
+
+```bash
+arch -arm64 brew install --cask antigravity-cli   # the `agy` command; the desktop app doesn't include it
+agy                                               # once: sign in and answer its terms screen
+herdr integration install antigravity-cli         # lets Herdr resume its conversations
+agy models                                        # the exact model ids for your account
+```
+
+Then set `"agents": {"antigravity": "agy"}` and list its models as above. `agy`
+refuses a positional message, so the console passes the first one with
+`--prompt-interactive`. Its state comes from Herdr's screen rules, not from hooks.
+Restart the console (`wi console start`) after changing the config.
 
 ## Failures → agents
 

@@ -326,6 +326,48 @@ class LongFirstMessageTest(unittest.TestCase):
         self.assertEqual(self.launched[0][-1], WAIT_PROMPT)
 
 
+class AntigravityPromptTest(unittest.TestCase):
+    """`agy` refuses a positional prompt; it needs --prompt-interactive."""
+
+    def setUp(self):
+        self.c = Console.__new__(Console)
+        self.c.cfg = {"claude_cmd": "claude", "agents": {"antigravity": "agy", "other": "other"},
+                      "default_agent": "antigravity", "models": {"antigravity": ["gem"]},
+                      "default_models": {"antigravity": "gem"}}
+        self.c.settings = JsonStoreStub()
+        self.launched, self.deferred = [], []
+        self.c._launch = lambda cwd, extra, *a, **k: (self.launched.append(extra), {"id": "sid", "pane_id": "p1"})[1]
+        self.c._send_when_ready = lambda pane, text: self.deferred.append((pane, text))
+        self.c.workspace_path = lambda *a: "/w"
+
+    def test_message_follows_the_interactive_flag(self):
+        self.c.new_session("w", "", "hi", "", "")
+        self.assertEqual(self.launched[0], ["--model", "gem", "--prompt-interactive", "hi"])
+
+    def test_no_message_means_no_flag(self):
+        self.c.new_session("w", "", "", "", "")
+        self.assertEqual(self.launched[0], ["--model", "gem"])
+
+    def test_long_message_waits_behind_the_flag(self):
+        long = "x" * 3000
+        self.c.new_session("w", "", long, "", "")
+        self.assertEqual(self.launched[0][-2:], ["--prompt-interactive", WAIT_PROMPT])
+        self.assertEqual(self.deferred, [("p1", long)])
+
+    def test_task_buttons_use_the_flag(self):
+        self.c._start_task("/w", "fix it", "t", "win")
+        self.assertEqual(self.launched[0], ["--model", "gem", "--prompt-interactive", "fix it"])
+
+    def test_path_and_extra_arguments_are_recognised(self):
+        self.c.cfg["agents"]["antigravity"] = "/opt/homebrew/bin/agy --sandbox"
+        self.c.new_session("w", "", "hi", "", "")
+        self.assertEqual(self.launched[0][-2:], ["--prompt-interactive", "hi"])
+
+    def test_other_agents_keep_the_positional_message(self):
+        self.c.new_session("w", "", "hi", "", "", "other")
+        self.assertEqual(self.launched[0], ["hi"])
+
+
 class SendWhenReadyTest(unittest.TestCase):
     def test_waits_for_the_wait_prompt_on_screen_then_sends(self):
         c = Console.__new__(Console)

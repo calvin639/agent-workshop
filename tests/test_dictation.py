@@ -35,6 +35,15 @@ class DictationTest(unittest.TestCase):
         self.assertIn('setupMic($("#new-form textarea[name=prompt]"), null, $("#new-mic"))', JS)
         self.assertIn('setupMic($("#quick-launch"), null, $("#quick-mic"))', JS)
 
+    def test_command_b_toggles_the_mic_for_where_you_are(self):
+        body = JS.split("// ⌘B starts and stops dictation")[1].split("\n});\n")[0]
+        self.assertIn("e.metaKey", body)
+        self.assertIn('e.key.toLowerCase() !== "b"', body)
+        self.assertIn("e.preventDefault()", body)
+        for button in ("#new-mic", "#quick-mic", "#mic"):
+            self.assertIn(button, body)
+        self.assertIn(".click()", body)
+
     def test_blocked_mic_reports_an_error(self):
         self.assertIn("not-allowed", JS)
 

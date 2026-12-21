@@ -18,6 +18,8 @@ from .config import DEFAULT_ROOT, JsonStore, console_home
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,64}$")
+# CLIs that refuse a positional first message, by command name -> the flag they take it with.
+PROMPT_FLAGS = {"agy": "--prompt-interactive"}
 # A new pane's terminal takes ~1024 bytes per line until the agent starts, and the first
 # message rides on the launch command line. Past this many bytes it is sent after launch.
 MAX_LAUNCH_LINE = 900
@@ -89,6 +91,13 @@ class Console:
         if not MODEL_RE.match(model) or (known and model not in known):
             raise UserError(f"unknown model {model} for {kind}")
         return ["--model", model]
+
+    def _prompt_args(self, kind: str, prompt: str) -> list[str]:
+        """The first message as launch arguments. The message is always the last one."""
+        if not prompt:
+            return []
+        flag = PROMPT_FLAGS.get(os.path.basename(shlex.split(self.agent_kinds()[kind])[0]))
+        return [flag, prompt] if flag else [prompt]
 
     def default_agent(self) -> str:
         d = self.settings.read().get("default_agent") or self.cfg.get("default_agent") or "claude"
@@ -305,7 +314,7 @@ class Console:
                 if not skills.NAME_RE.match(flow):
                     raise UserError("bad flow name")
                 prompt = f"Use the {flow} skill. {prompt}".strip()
-            extra = self._model_args(kind, model) + ([prompt] if prompt else [])
+            extra = self._model_args(kind, model) + self._prompt_args(kind, prompt)
             base = shlex.split(self.agent_kinds()[kind])
             return self._launch_with_first_message(cwd, base, extra, prompt, f"{kind}-{uuid.uuid4().hex[:4]}", None, kind, prompt[:60])
         sid = str(uuid.uuid4())
@@ -496,7 +505,7 @@ class Console:
         """Start the default agent on a task (Omarchy's `omarchy agent prompt`)."""
         kind = self.default_agent()
         if kind != "claude":
-            return self._launch(cwd, self._model_args(kind) + [prompt], window, None, kind, title)
+            return self._launch(cwd, self._model_args(kind) + self._prompt_args(kind, prompt), window, None, kind, title)
         sid = str(uuid.uuid4())
         self.names.update(lambda d: {**d, sid: title})
         return self._launch(cwd, ["--session-id", sid] + self._model_args(kind) + [prompt], window, sid)
