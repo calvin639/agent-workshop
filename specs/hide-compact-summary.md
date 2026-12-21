@@ -1,10 +1,10 @@
-# Hide the compaction summary in the console
+# Hide the compaction summary in the workshop
 
 Status: approved
-App: console
+App: workshop
 
 ## Problem
-When a Claude Code session runs out of context, Claude Code writes a summary of the earlier conversation into the transcript as a `user` event. The Agent Console shows it as a message the user typed, counts it as a prompt, and can use it as the session's first or last prompt.
+When a Claude Code session runs out of context, Claude Code writes a summary of the earlier conversation into the transcript as a `user` event. The Agent Workshop shows it as a message the user typed, counts it as a prompt, and can use it as the session's first or last prompt.
 
 ## Behaviour
 The compaction summary is not a human prompt. It is left out of the conversation view, the prompt counts, the search text and the first/last prompt shown for a session. An event is the summary if it has `isCompactSummary` set, or, in transcripts without the flag, if its text starts with "This session is being continued from a previous conversation". Everything else is unchanged, including real prompts that follow it.

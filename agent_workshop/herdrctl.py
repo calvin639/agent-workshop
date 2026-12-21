@@ -1,15 +1,15 @@
 """Run and control agents through Herdr (https://herdr.dev), the agent multiplexer.
 
-Herdr owns the terminals. Compared with plain tmux it adds what the console
+Herdr owns the terminals. Compared with plain tmux it adds what the workshop
 needs most: its own per-agent state (working / blocked / done / idle), read
 from each agent's known screens or reported exactly by its hooks, and a JSON
 CLI to list agents, read a pane, type into it and close it.
 
-Agents the console starts open as tabs in one Herdr workspace (label "agents"
+Agents the workshop starts open as tabs in one Herdr workspace (label "agents"
 by default), so they also show up in the Herdr app on your Mac. Agents you start
-in Herdr yourself are found too, and can be answered from the console.
+in Herdr yourself are found too, and can be answered from the workshop.
 
-Every call goes through the `herdr` CLI; the console never talks to the socket.
+Every call goes through the `herdr` CLI; the workshop never talks to the socket.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import subprocess
 import threading
 import time
 
-# Console key names -> Herdr key-combo syntax.
+# Workshop key names -> Herdr key-combo syntax.
 KEYS = {
     "Enter": "enter",
     "Escape": "esc",
@@ -39,7 +39,7 @@ KEYS = {
     **{str(i): str(i) for i in range(1, 10)},
 }
 
-SESSION = os.environ.get("AGENT_CONSOLE_HERDR_SESSION", "")  # "" = Herdr's default session
+SESSION = os.environ.get("AGENT_WORKSHOP_HERDR_SESSION", "")  # "" = Herdr's default session
 PID_RECHECK_S = 30
 
 

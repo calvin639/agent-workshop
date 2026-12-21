@@ -1,7 +1,7 @@
-# Console chat switching from the keyboard
+# Workshop chat switching from the keyboard
 
 Status: approved
-App: console
+App: workshop
 
 ## Problem
 A keypad with a knob and three keys can talk to a chat (⌘B) and send, but

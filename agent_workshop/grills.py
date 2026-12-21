@@ -1,7 +1,7 @@
-"""Grill sessions: questions an agent asks, answered by clicking in the console.
+"""Grill sessions: questions an agent asks, answered by clicking in the workshop.
 
-Stored one file per session under ~/.agent-console/grills/. The agent creates
-them (`wi grill new`), the page answers them, and Send types the answers back
+Stored one file per session under ~/.agent-workshop/grills/. The agent creates
+them (`agent-workshop grill new`), the page answers them, and Send types the answers back
 into the agent's session as a single line.
 """
 
@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-from .config import console_home
+from .config import workshop_home
 
 ID_RE = re.compile(r"^[a-f0-9]{8,32}$")
 
@@ -36,7 +36,7 @@ class Grills:
 
     @property
     def dir(self):
-        return console_home() / "grills"
+        return workshop_home() / "grills"
 
     def _path(self, gid: str):
         if not ID_RE.match(gid or ""):

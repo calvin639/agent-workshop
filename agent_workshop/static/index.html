@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Console</title>
+<title>Agent Workshop</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="dot" id="pulse"></span>Agent Console</div>
+  <div class="brand"><span class="dot" id="pulse"></span>Agent Workshop</div>
   <nav class="tabs" id="tabs">
     <button data-tab="sessions" class="on">Sessions <span class="badge" id="needs-badge" hidden></span></button>
     <button data-tab="grill">Grill <span class="badge" id="grill-badge" hidden></span></button>
@@ -104,7 +104,7 @@
 
   <section id="tab-machines" class="tab pad">
     <div class="row-head"><h2>Machines</h2><button id="machines-refresh">Refresh</button></div>
-    <p class="hint">Machines from <code>machines</code> in <code>~/.agent-console/config.json</code>, checked over SSH: health, systemd timers and failed units, cron entries and Docker containers. <b>Start agent</b> on a failing job hands its logs to your default agent.</p>
+    <p class="hint">Machines from <code>machines</code> in <code>~/.agent-workshop/config.json</code>, checked over SSH: health, systemd timers and failed units, cron entries and Docker containers. <b>Start agent</b> on a failing job hands its logs to your default agent.</p>
     <div id="machines"></div>
     <div id="machine-logs" class="viewer" hidden></div>
   </section>

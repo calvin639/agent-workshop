@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 
-STATIC = Path(__file__).resolve().parents[1] / "static"
+STATIC = Path(__file__).resolve().parents[1] / "agent_workshop" / "static"
 JS = (STATIC / "app.js").read_text()
 CSS = (STATIC / "style.css").read_text()
 

@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-JS = (Path(__file__).resolve().parents[1] / "static" / "app.js").read_text()
+JS = (Path(__file__).resolve().parents[1] / "agent_workshop" / "static" / "app.js").read_text()
 
 
 def chunk(start, end):

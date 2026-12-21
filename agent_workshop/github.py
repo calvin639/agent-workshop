@@ -1,6 +1,6 @@
 """GitHub through the `gh` CLI: your open PRs, CI runs and notifications.
 
-Uses whatever account `gh auth login` set up; the console stores no token.
+Uses whatever account `gh auth login` set up; the workshop stores no token.
 Results are cached briefly so the page can poll without hammering the API.
 """
 

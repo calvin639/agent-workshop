@@ -1,9 +1,8 @@
-#!/usr/bin/env python3
-"""Agent Console — one local page to run and watch all your Claude Code sessions.
+"""Agent Workshop: one local page to run and watch all your Claude Code sessions.
 
-    python3 console/server.py            # then open http://127.0.0.1:8090
+    agent-workshop serve                 # then open http://127.0.0.1:8090
 
-Standard library only (Python 3.9+). Binds to 127.0.0.1. See console/README.md.
+Standard library only (Python 3.9+). Binds to 127.0.0.1. See README.md.
 """
 
 from __future__ import annotations
@@ -20,25 +19,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from agent_console import files, github, grills, machines, skills  # noqa: E402
-from agent_console.config import console_home, load_config, login_token, token_required  # noqa: E402
-from agent_console.mux import MuxError  # noqa: E402
-from agent_console.service import Console, UserError  # noqa: E402
+from . import files, github, grills, machines, skills
+from .config import load_config, login_token, token_required, workshop_home
+from .mux import MuxError
+from .service import UserError, Workshop
 
 STATIC = Path(__file__).resolve().parent / "static"
 
 
 class Handler(BaseHTTPRequestHandler):
-    console: Console
+    workshop: Workshop
     port: int
     hosts: set = set()
     token: str = ""  # empty = no login needed
-    server_version = "agent-console"
+    server_version = "agent-workshop"
 
     def log_message(self, fmt, *args):  # quiet: the page polls every second
-        if os.environ.get("AGENT_CONSOLE_DEBUG"):
+        if os.environ.get("AGENT_WORKSHOP_DEBUG"):
             super().log_message(fmt, *args)
 
     # ── plumbing ─────────────────────────────────────────────────────────────
@@ -70,9 +67,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         page = (
-            "<!doctype html><meta name=viewport content='width=device-width'><title>Agent Console</title>"
+            "<!doctype html><meta name=viewport content='width=device-width'><title>Agent Workshop</title>"
             "<body style='font:14px system-ui;background:#0f1115;color:#e4e6eb;display:grid;place-items:center;height:90vh'>"
-            "<form action=/login><p>Agent Console login token<br><small>(in ~/.agent-console/token, or run <code>wi console token</code>)</small></p>"
+            "<form action=/login><p>Agent Workshop login token<br><small>(in ~/.agent-workshop/token, or run <code>agent-workshop token</code>)</small></p>"
             "<input name=token type=password autofocus style='width:22em;padding:6px'> <button>Open</button></form>"
         )
         self._send(401 if tok else 200, page.encode(), "text/html; charset=utf-8")
@@ -109,8 +106,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(403, "bad host")
         # Writes need a custom header: a page on another site can't add one
         # without a CORS preflight, which this server never approves.
-        if method != "GET" and self.headers.get("X-Agent-Console") != "1":
-            return self.error(403, "missing X-Agent-Console header")
+        if method != "GET" and self.headers.get("X-Agent-Workshop") != "1":
+            return self.error(403, "missing X-Agent-Workshop header")
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path == "/login" and method == "GET":
@@ -145,7 +142,7 @@ SESSION_ACTION = re.compile(r"^/api/sessions/([A-Za-z0-9-]{8,64})/([a-z]+)$")
 
 
 def route(h: Handler, method: str, path: str, q: dict):
-    c = h.console
+    c = h.workshop
     ws = {w["name"]: w["path"] for w in c.cfg["workspaces"]}
 
     if method == "GET" and (path == "/" or path.startswith("/static/")):
@@ -169,7 +166,7 @@ def route(h: Handler, method: str, path: str, q: dict):
                 "gh": github.available(),
                 "links": c.links.read(),
                 "flows": flows,
-                "home": str(console_home()),
+                "home": str(workshop_home()),
                 "agents": sorted(c.agent_kinds()),
                 "default_agent": c.default_agent(),
                 "models": c.agent_models(),
@@ -352,27 +349,27 @@ def route(h: Handler, method: str, path: str, q: dict):
     h.error(404, "not found")
 
 
-def main():
+def main(argv: list[str] | None = None):
     cfg = load_config()
-    ap = argparse.ArgumentParser(description="Agent Console")
+    ap = argparse.ArgumentParser(prog="agent-workshop serve", description="Agent Workshop")
     ap.add_argument("--port", type=int, default=cfg["port"])
-    args = ap.parse_args()
-    console_home().mkdir(parents=True, exist_ok=True)
-    Handler.console = Console(cfg)
+    args = ap.parse_args(argv)
+    workshop_home().mkdir(parents=True, exist_ok=True)
+    Handler.workshop = Workshop(cfg)
     Handler.port = args.port
     Handler.hosts = {f"127.0.0.1:{args.port}", f"localhost:{args.port}"} | {h.lower() for h in cfg.get("allowed_hosts") or []}
     Handler.token = login_token() if token_required(cfg) else ""
     srv = ThreadingHTTPServer((cfg["bind"], args.port), Handler)
     srv.daemon_threads = True
-    Handler.console.todos.start()
-    print(f"Agent Console on http://127.0.0.1:{args.port}  (listening on {cfg['bind']}, state in {console_home()})")
+    Handler.workshop.todos.start()
+    print(f"Agent Workshop on http://127.0.0.1:{args.port}  (listening on {cfg['bind']}, state in {workshop_home()})")
     if Handler.token:
-        print(f"  login required: open http://127.0.0.1:{args.port}/login?token=<token from {console_home() / 'token'}>")
-    launcher = Handler.console.mux.launcher()
+        print(f"  login required: open http://127.0.0.1:{args.port}/login?token=<token from {workshop_home() / 'token'}>")
+    launcher = Handler.workshop.mux.launcher()
     if launcher:
         print(f"  new agents start in {launcher}")
     else:
-        print("  ! neither herdr nor tmux found — sessions are visible but the console can't start or type into them (brew install herdr)")
+        print("  ! neither herdr nor tmux found — sessions are visible but the workshop can't start or type into them (brew install herdr)")
     if not github.available():
         print("  ! gh not found — the GitHub tabs will be empty (brew install gh && gh auth login)")
     try:

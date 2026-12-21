@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-workshop"
+version = "0.1.0"
+description = "One local page that runs and tracks your coding agents: sessions, question cards, PRs, CI, skills and machines."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Calvin Wright" }]
+dependencies = []
+
+[project.scripts]
+agent-workshop = "agent_workshop.cli:main"
+
+[tool.setuptools]
+packages = ["agent_workshop"]
+
+[tool.setuptools.package-data]
+agent_workshop = ["static/*", "skills/*/*"]

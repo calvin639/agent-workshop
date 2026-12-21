@@ -1,16 +1,16 @@
-# Antigravity in the Agent Console
+# Antigravity in the Agent Workshop
 
 Status: draft
-App: console
+App: workshop
 
 ## Problem
-Google's Antigravity CLI (`agy`) should start from the console like any other
-agent. The console passes the first message as a positional argument, and `agy`
+Google's Antigravity CLI (`agy`) should start from the workshop like any other
+agent. The workshop passes the first message as a positional argument, and `agy`
 refuses that: `unexpected argument … Prompts are read only from -p/--print,
 -i/--prompt-interactive, or stdin`. Any session started with a message fails.
 
 ## Behaviour
-- `agy` is added through `agents` in `~/.agent-console/config.json`, under any name.
+- `agy` is added through `agents` in `~/.agent-workshop/config.json`, under any name.
 - When the agent's command is `agy`, the first message follows
   `--prompt-interactive`, so the session runs it and stays open.
 - Every other agent still gets the message as a positional argument.

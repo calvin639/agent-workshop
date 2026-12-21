@@ -1,10 +1,10 @@
-# Console dictation button
+# Workshop dictation button
 
 Status: shipped
-App: console
+App: workshop
 
 ## Problem
-Typing long replies into a chat in the Agent Console is slow. A mic button lets
+Typing long replies into a chat in the Agent Workshop is slow. A mic button lets
 you speak the reply instead.
 
 ## Behaviour

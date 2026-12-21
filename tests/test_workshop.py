@@ -1,4 +1,4 @@
-"""Unit tests: python3 -m unittest discover -s console/tests"""
+"""Unit tests: python3 -m unittest discover -s tests"""
 
 import json
 import os
@@ -12,10 +12,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agent_console import discovery, files, skills  # noqa: E402
-from agent_console.service import WAIT_PROMPT, Console, UserError  # noqa: E402
-from agent_console.discovery import CLOSED, DONE, IN_PROGRESS, NEEDS_INPUT, Transcript, classify  # noqa: E402
-from agent_console.service import Console, UserError  # noqa: E402
+from agent_workshop import discovery, files, skills  # noqa: E402
+from agent_workshop.service import WAIT_PROMPT, Workshop, UserError  # noqa: E402
+from agent_workshop.discovery import CLOSED, DONE, IN_PROGRESS, NEEDS_INPUT, Transcript, classify  # noqa: E402
+from agent_workshop.service import Workshop, UserError  # noqa: E402
 
 
 class JsonStoreStub:
@@ -86,7 +86,7 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual(sum(t.prompts_by_day.values()), 2)
 
     def test_question_menu_is_read_off_the_screen(self):
-        from agent_console.discovery import screen_question
+        from agent_workshop.discovery import screen_question
         screen = "←  ☐ Fruits  ✔ Submit  →\n\nWhich fruit?\n\n❯ 1. [ ] Apple\n       Crunchy.\n  2. [ ] Banana\n  3. [ ] Cherry\n\n  Enter to select\n"
         q = screen_question(screen)
         self.assertEqual(q["text"], "Which fruit?")
@@ -181,7 +181,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(classify(self.t(), None, None, now, "working")[0], CLOSED)
 
     def test_pane_for_pid_walks_ancestors(self):
-        from agent_console.mux import Mux
+        from agent_workshop.mux import Mux
         panes = [{"pane_id": "w1:p2", "pids": [500, 400]}, {"pane_id": "%1", "pids": [900]}]
         self.assertEqual(Mux.pane_for_pid(700, panes, {700: 650, 650: 400})["pane_id"], "w1:p2")
         self.assertEqual(Mux.pane_for_pid(901, panes, {901: 900})["pane_id"], "%1")
@@ -205,7 +205,7 @@ class PasteTest(unittest.TestCase):
     def test_saves_image_outside_the_repo(self):
         import io
         with tempfile.TemporaryDirectory() as home:
-            os.environ["AGENT_CONSOLE_HOME"] = home
+            os.environ["AGENT_WORKSHOP_HOME"] = home
             path = files.save_paste(io.BytesIO(b"\x89PNGdata"), 8, "image/png")
             self.assertTrue(os.path.isabs(path))
             self.assertTrue(path.startswith(str(Path(home).resolve() / "pastes")))
@@ -216,7 +216,7 @@ class PasteTest(unittest.TestCase):
     def test_refuses_non_images_and_big_files(self):
         import io
         with tempfile.TemporaryDirectory() as home:
-            os.environ["AGENT_CONSOLE_HOME"] = home
+            os.environ["AGENT_WORKSHOP_HOME"] = home
             with self.assertRaises(ValueError):
                 files.save_paste(io.BytesIO(b"x"), 1, "text/html")
             with self.assertRaises(ValueError):
@@ -226,7 +226,7 @@ class PasteTest(unittest.TestCase):
 class SkillsTest(unittest.TestCase):
     def test_install_uninstall_and_refuse_real_dirs(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as repo:
-            os.environ["AGENT_CONSOLE_CLAUDE_HOME"] = home
+            os.environ["AGENT_WORKSHOP_CLAUDE_HOME"] = home
             skills.OTHER_AGENT_DIRS = []  # never touch the real ~/.codex etc.
             sk = Path(repo) / ".claude" / "skills" / "ship-pr"
             sk.mkdir(parents=True)
@@ -246,12 +246,12 @@ class SkillsTest(unittest.TestCase):
                 skills.uninstall("real")
             with self.assertRaises(ValueError):
                 skills.install(ws, "mono", "../x")
-            del os.environ["AGENT_CONSOLE_CLAUDE_HOME"]
+            del os.environ["AGENT_WORKSHOP_CLAUDE_HOME"]
 
 
 class ModelTest(unittest.TestCase):
     def setUp(self):
-        self.c = Console.__new__(Console)
+        self.c = Workshop.__new__(Workshop)
         self.c.cfg = {
             "claude_cmd": "claude",
             "agents": {"other": "other"},
@@ -290,7 +290,7 @@ class LongFirstMessageTest(unittest.TestCase):
     """A terminal line holds ~1024 bytes, so a long first message is sent after launch."""
 
     def setUp(self):
-        self.c = Console.__new__(Console)
+        self.c = Workshop.__new__(Workshop)
         self.c.cfg = {"claude_cmd": "claude", "agents": {"other": "other"}, "default_agent": "claude",
                       "models": {}, "default_models": {}}
         self.c.settings = JsonStoreStub()
@@ -330,7 +330,7 @@ class AntigravityPromptTest(unittest.TestCase):
     """`agy` refuses a positional prompt; it needs --prompt-interactive."""
 
     def setUp(self):
-        self.c = Console.__new__(Console)
+        self.c = Workshop.__new__(Workshop)
         self.c.cfg = {"claude_cmd": "claude", "agents": {"antigravity": "agy", "other": "other"},
                       "default_agent": "antigravity", "models": {"antigravity": ["gem"]},
                       "default_models": {"antigravity": "gem"}}
@@ -370,7 +370,7 @@ class AntigravityPromptTest(unittest.TestCase):
 
 class SendWhenReadyTest(unittest.TestCase):
     def test_waits_for_the_wait_prompt_on_screen_then_sends(self):
-        c = Console.__new__(Console)
+        c = Workshop.__new__(Workshop)
         sent, screens = [], iter(["$ claude", "$ claude", f"> {WAIT_PROMPT}"])
         c.mux = type("M", (), {"capture": lambda self, p, n: next(screens),
                                "send_text": lambda self, p, t: sent.append((p, t))})()
@@ -378,7 +378,7 @@ class SendWhenReadyTest(unittest.TestCase):
         self.assertEqual(sent, [("p1", "the long one")])
 
     def test_gives_up_quietly_if_it_never_appears(self):
-        c = Console.__new__(Console)
+        c = Workshop.__new__(Workshop)
         sent = []
         c.mux = type("M", (), {"capture": lambda self, p, n: "$ ",
                                "send_text": lambda self, p, t: sent.append(t)})()
@@ -513,7 +513,7 @@ class RewoundBranchTest(unittest.TestCase):
 
 class MachinesTest(unittest.TestCase):
     def setUp(self):
-        from agent_console import machines
+        from agent_workshop import machines
 
         self.m = machines
         machines._cache.clear()
@@ -562,8 +562,8 @@ class MachinesTest(unittest.TestCase):
 
 
 class CloseTest(unittest.TestCase):
-    def console(self, row, entry):
-        c = Console.__new__(Console)
+    def workshop(self, row, entry):
+        c = Workshop.__new__(Workshop)
         c.sessions = lambda: {"sessions": [row]}
         c.disc = mock.Mock()
         c.disc.registry.return_value = {row["id"]: entry} if entry else {}
@@ -575,7 +575,7 @@ class CloseTest(unittest.TestCase):
 
     @mock.patch.object(discovery, "pid_alive", return_value=False)
     def test_a_pane_session_closes_its_pane(self, _):
-        c = self.console(self.row(pane_id="%1", live=True), {"pid": 42})
+        c = self.workshop(self.row(pane_id="%1", live=True), {"pid": 42})
         with mock.patch("os.kill") as kill:
             c.close("session-1")
         c.mux.kill.assert_called_once_with("%1")
@@ -584,7 +584,7 @@ class CloseTest(unittest.TestCase):
     @mock.patch.object(discovery, "pid_alive", return_value=False)
     @mock.patch.object(discovery, "process_command", return_value="claude --session-id x")
     def test_a_plain_terminal_session_is_signalled(self, *_):
-        c = self.console(self.row(live=True), {"pid": 42})
+        c = self.workshop(self.row(live=True), {"pid": 42})
         with mock.patch("os.kill") as kill:
             c.close("session-1")
         kill.assert_called_once_with(42, signal.SIGTERM)
@@ -592,19 +592,19 @@ class CloseTest(unittest.TestCase):
 
     @mock.patch.object(discovery, "process_command", return_value="/usr/bin/vim notes.txt")
     def test_a_reused_pid_is_left_alone(self, _):
-        c = self.console(self.row(live=True), {"pid": 42})
+        c = self.workshop(self.row(live=True), {"pid": 42})
         with mock.patch("os.kill") as kill, self.assertRaises(UserError):
             c.close("session-1")
         kill.assert_not_called()
 
     def test_a_closed_session_cannot_be_stopped(self):
         with self.assertRaises(UserError):
-            self.console(self.row(), None).close("session-1")
+            self.workshop(self.row(), None).close("session-1")
 
     @mock.patch.object(discovery, "pid_alive", return_value=True)
     @mock.patch("time.sleep")
     def test_an_agent_that_will_not_exit_is_reported(self, *_):
-        c = self.console(self.row(pane_id="%1", live=True), {"pid": 42})
+        c = self.workshop(self.row(pane_id="%1", live=True), {"pid": 42})
         with self.assertRaises(UserError):
             c.close("session-1")
 
@@ -654,8 +654,8 @@ class FakeAgentPane:
 
 @mock.patch("time.sleep")
 class InterruptTest(unittest.TestCase):
-    def console(self, row, pane=None):
-        c = Console.__new__(Console)
+    def workshop(self, row, pane=None):
+        c = Workshop.__new__(Workshop)
         c.sessions = lambda: {"sessions": [row]}
         c.mux = mock.Mock()
         if pane:
@@ -668,14 +668,14 @@ class InterruptTest(unittest.TestCase):
 
     def test_a_busy_session_is_interrupted_and_rewound(self, _):
         pane = FakeAgentPane()
-        r = self.console(self.busy(), pane).interrupt("session-1")
+        r = self.workshop(self.busy(), pane).interrupt("session-1")
         self.assertEqual(r, {"rewound": True})
         self.assertEqual(pane.keys, ["Escape", "Escape", "Escape", "Up", "Enter", "1", "CtrlC"])
         self.assertEqual(pane.state, "cleared")
 
     def test_the_conversation_option_is_picked_even_when_code_can_be_restored(self, _):
         pane = FakeAgentPane(options=("Restore code and conversation", "Restore conversation", "Restore code", "Never mind"))
-        self.console(self.busy(), pane).interrupt("session-1")
+        self.workshop(self.busy(), pane).interrupt("session-1")
         self.assertIn("2", pane.keys)
         self.assertNotIn("1", pane.keys)
 
@@ -684,18 +684,18 @@ class InterruptTest(unittest.TestCase):
         pane.capture_restored = PROMPT.format("")
         real = pane.capture
         pane.capture = lambda p, lines=0: PROMPT.format("") if pane.state == "restored" else real(p, lines)
-        self.console(self.busy(), pane).interrupt("session-1")
+        self.workshop(self.busy(), pane).interrupt("session-1")
         self.assertNotIn("CtrlC", pane.keys)
 
     def test_an_idle_session_is_left_alone(self, _):
         pane = FakeAgentPane()
-        r = self.console(self.busy(bucket="done"), pane).interrupt("session-1")
+        r = self.workshop(self.busy(bucket="done"), pane).interrupt("session-1")
         self.assertEqual(r, {"rewound": False})
         self.assertEqual(pane.keys, [])
 
     def test_a_session_without_a_pane_cannot_be_interrupted(self, _):
         for live in (True, False):
-            c = self.console({"id": "session-1", "pane_id": None, "live": live, "bucket": "in_progress"})
+            c = self.workshop({"id": "session-1", "pane_id": None, "live": live, "bucket": "in_progress"})
             with self.assertRaises(UserError):
                 c.interrupt("session-1")
             c.mux.send_key.assert_not_called()
@@ -703,14 +703,14 @@ class InterruptTest(unittest.TestCase):
     def test_a_missing_rewind_screen_backs_out(self, _):
         pane = FakeAgentPane(picker=False)
         with self.assertRaises(UserError):
-            self.console(self.busy(), pane).interrupt("session-1")
+            self.workshop(self.busy(), pane).interrupt("session-1")
         self.assertEqual(pane.keys[-1], "Escape")
         self.assertNotIn("CtrlC", pane.keys)
 
 
 class ConfigTest(unittest.TestCase):
     def test_token_required(self):
-        from agent_console.config import token_required
+        from agent_workshop.config import token_required
 
         self.assertFalse(token_required({"bind": "127.0.0.1", "token_required": "auto"}))
         self.assertTrue(token_required({"bind": "0.0.0.0", "token_required": "auto"}))
@@ -721,7 +721,7 @@ class ConfigTest(unittest.TestCase):
 class SkillLinksTest(unittest.TestCase):
     def test_links_go_to_every_installed_agent(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as repo:
-            os.environ["AGENT_CONSOLE_CLAUDE_HOME"] = os.path.join(home, ".claude")
+            os.environ["AGENT_WORKSHOP_CLAUDE_HOME"] = os.path.join(home, ".claude")
             old = skills.OTHER_AGENT_DIRS
             os.mkdir(os.path.join(home, ".codex"))  # codex installed, pi not
             skills.OTHER_AGENT_DIRS = [Path(home) / ".codex" / "skills", Path(home) / ".pi" / "agent" / "skills"]
@@ -738,12 +738,12 @@ class SkillLinksTest(unittest.TestCase):
                 self.assertFalse((Path(home) / ".codex" / "skills" / "wi").exists())
             finally:
                 skills.OTHER_AGENT_DIRS = old
-                del os.environ["AGENT_CONSOLE_CLAUDE_HOME"]
+                del os.environ["AGENT_WORKSHOP_CLAUDE_HOME"]
 
 
 class PlanUsageTest(unittest.TestCase):
-    def console(self, events, limits):
-        c = Console.__new__(Console)
+    def workshop(self, events, limits):
+        c = Workshop.__new__(Workshop)
         c.cfg = {"usage_limits": limits}
         c.limit_store = type("S", (), {"read": lambda self: {}})()
         t = Transcript(Path("/dev/null"))
@@ -759,7 +759,7 @@ class PlanUsageTest(unittest.TestCase):
             (now - 2 * h, "claude-opus-5-5", 300),  # opens the live window
             (now - 1 * h, "claude-sonnet-5-5", 100),
         ]
-        p = self.console(events, {"five_hour": 1000, "week": 4000}).plan_usage(now)
+        p = self.workshop(events, {"five_hour": 1000, "week": 4000}).plan_usage(now)
         self.assertEqual(p["five_hour"]["used"], 400)
         self.assertEqual(p["five_hour"]["resets_at"], now + 3 * h)
         self.assertEqual(p["five_hour"]["left_pct"], 60.0)
@@ -768,13 +768,13 @@ class PlanUsageTest(unittest.TestCase):
 
     def test_expired_window_is_empty(self):
         now = 1_000_000.0
-        p = self.console([(now - 6 * 3600, "claude-opus-5-5", 500)], {"five_hour": 1000}).plan_usage(now)
+        p = self.workshop([(now - 6 * 3600, "claude-opus-5-5", 500)], {"five_hour": 1000}).plan_usage(now)
         self.assertEqual(p["five_hour"]["used"], 0)
         self.assertIsNone(p["five_hour"]["resets_at"])
 
     def test_calibrating_a_model_sets_its_budget_and_bad_input_is_rejected(self):
         now = time.time()
-        c = self.console([(now - 60, "claude-opus-5-5", 300), (now - 30, "claude-sonnet-5-5", 100)], {})
+        c = self.workshop([(now - 60, "claude-opus-5-5", 300), (now - 30, "claude-sonnet-5-5", 100)], {})
         saved = {}
         c.limit_store = type("S", (), {"read": lambda self: dict(saved), "update": lambda self, fn: saved.update(fn(dict(saved)))})()
         c.set_limit("week:opus", 30)  # 300 counted = 30% -> 1000 budget
@@ -787,7 +787,7 @@ class PlanUsageTest(unittest.TestCase):
 
 class ComposerButtonsTest(unittest.TestCase):
     def test_say_buttons_have_a_click_handler(self):
-        js = (Path(__file__).resolve().parent.parent / "static" / "app.js").read_text()
+        js = (Path(__file__).resolve().parent.parent / "agent_workshop" / "static" / "app.js").read_text()
         self.assertIn('data-say="/wrapup"', js)
         self.assertIn("b.dataset.say", js, "data-say buttons render but nothing handles their click")
 

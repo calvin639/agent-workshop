@@ -1,4 +1,4 @@
-"""The console's behaviour, independent of HTTP: list sessions, act on them."""
+"""The workshop's behaviour, independent of HTTP: list sessions, act on them."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import discovery, github, grills, machines, skills, todos
 from .mux import Mux, MuxError
-from .config import DEFAULT_ROOT, JsonStore, console_home
+from .config import JsonStore, workshop_home
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,64}$")
@@ -28,23 +28,23 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
 class UserError(ValueError):
-    """A request the console refuses, with a message fit to show the user."""
+    """A request the workshop refuses, with a message fit to show the user."""
 
 
-class Console:
+class Workshop:
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.disc = discovery.Discovery(cfg["history_days"])
         self.names = JsonStore("names.json", {})
         self.limit_store = JsonStore("usage_limits.json", {})
         self.archive = JsonStore("archive.json", [])
-        # Sessions the console launched: sessionId -> {pane_id, cwd, started}.
+        # Sessions the workshop launched: sessionId -> {pane_id, cwd, started}.
         self.launched = JsonStore("launched.json", {})
         self.links = JsonStore("quick-links.json", [])
         self.mux = Mux(cfg)
         self.grills = grills.Grills()
         self.settings = JsonStore("settings.json", {})
-        self.todos = todos.Todos(DEFAULT_ROOT / cfg.get("todo_file", "TODO.md"), cfg["github_repos"], cfg.get("todo_scan_minutes", 5))
+        self.todos = todos.Todos(Path(cfg["workspaces"][0]["path"]) / os.path.expanduser(cfg.get("todo_file", "TODO.md")), cfg["github_repos"], cfg.get("todo_scan_minutes", 5))
 
     # ── helpers ──────────────────────────────────────────────────────────────
     def check_id(self, sid: str) -> str:
@@ -74,7 +74,7 @@ class Console:
         return shlex.split(self.cfg["claude_cmd"])
 
     def agent_kinds(self) -> dict:
-        """Agent CLIs the console can start. Claude Code is the only one whose
+        """Agent CLIs the workshop can start. Claude Code is the only one whose
         transcripts it reads; the others are tracked through their pane."""
         kinds = {"claude": self.cfg["claude_cmd"]}
         kinds.update(self.cfg.get("agents") or {})
@@ -247,7 +247,7 @@ class Console:
                 if row["pane_id"]:
                     return row["pane_id"]
                 if row["live"]:
-                    raise UserError("This session runs in a plain terminal, so the console can't type into it. Reply there, or quit it there and press Resume here. Sessions started inside Herdr can be controlled from here.")
+                    raise UserError("This session runs in a plain terminal, so the workshop can't type into it. Reply there, or quit it there and press Resume here. Sessions started inside Herdr can be controlled from here.")
                 raise UserError("This session is closed. Press Resume to continue it here.")
         raise UserError("session not found")
 
@@ -483,13 +483,13 @@ class Console:
             raise UserError("bad repo")
         local = self.cfg["repo_paths"].get(repo)
         if not local or not os.path.isdir(local):
-            raise UserError(f"No local checkout configured for {repo}. Add it to repo_paths in ~/.agent-console/config.json.")
+            raise UserError(f"No local checkout configured for {repo}. Add it to repo_paths in ~/.agent-workshop/config.json.")
         return local
 
     def _worktree(self, local: str, name: str, setup: list[list[str]]) -> str:
-        """A fresh worktree under ~/.agent-console/worktrees, so agents never
+        """A fresh worktree under ~/.agent-workshop/worktrees, so agents never
         switch branches under your own checkout or under each other."""
-        wt = console_home() / "worktrees" / name
+        wt = workshop_home() / "worktrees" / name
         if not wt.exists():
             wt.parent.mkdir(parents=True, exist_ok=True)
             p = subprocess.run(["git", "-C", local, "worktree", "add", "--detach", str(wt)], capture_output=True, text=True)
@@ -518,7 +518,7 @@ class Console:
             f"You're working on PR #{number} in {repo} ({url}), checked out in this worktree. "
             f"Read the PR description, its CI status (`gh pr checks {number}`) and the review comments "
             f"(`gh pr view {number} --comments`). Summarise what is outstanding, then fix it. "
-            f"Run the relevant checks (`wi test <app>`) before committing, and ask me before you push."
+            f"Run the project's tests before committing, and ask me before you push."
         )
         return self._start_task(wt, prompt, f"PR #{number} · {repo.split('/')[1]}", f"pr-{number}")
 
@@ -533,7 +533,7 @@ class Console:
         prompt = (
             f"The GitHub Actions run `{workflow}` on branch `{branch}` failed: {url}. "
             f"Read the failing logs with `gh run view {run_id} -R {repo} --log-failed`, find the cause, and fix it on a "
-            f"new branch from this worktree with a test where possible. Run `wi test <app>` before committing. "
+            f"new branch from this worktree with a test where possible. Run the project's tests before committing. "
             f"If the failure is flaky or infrastructure (secrets, quota, runner), say so instead of changing code. "
             f"Ask me before you push or re-run anything."
         )

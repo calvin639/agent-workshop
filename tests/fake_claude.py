@@ -2,7 +2,7 @@
 """Stand-in for `claude` in the end-to-end test: writes the same records."""
 import json, os, sys, time, uuid
 from datetime import datetime, timezone
-home = os.environ["AGENT_CONSOLE_CLAUDE_HOME"]
+home = os.environ["AGENT_WORKSHOP_CLAUDE_HOME"]
 args = sys.argv[1:]
 sid = args[args.index("--session-id") + 1] if "--session-id" in args else args[args.index("--resume") + 1]
 prompt = args[-1] if args and not args[-1].startswith("-") and args[-1] != sid else ""

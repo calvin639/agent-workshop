@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-MARKDOWN = Path(__file__).resolve().parent.parent / "static" / "markdown.js"
+MARKDOWN = Path(__file__).resolve().parent.parent / "agent_workshop" / "static" / "markdown.js"
 # The same escaping app.js gives the renderer.
 RUNNER = """
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

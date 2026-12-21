@@ -21,7 +21,7 @@ from pathlib import Path
 from . import github
 
 ITEM_RE = re.compile(r"^- \[( |x|X)\] (.+)$")
-HEADER = "# Todos\n\nKept by the Agent Console's Todos tab. Every change is committed. Edit by hand if you like.\n\n"
+HEADER = "# Todos\n\nKept by the Agent Workshop's Todos tab. Every change is committed. Edit by hand if you like.\n\n"
 BASE_BRANCH = "main"
 MAX_TEXT = 300
 FAILED = {"failure", "timed_out", "startup_failure"}
@@ -108,7 +108,7 @@ class Todos:
             if any(i["text"] == text for i in parse(current)):
                 raise ValueError("that's already on the list")
             body = current.rstrip("\n") + "\n" if current else HEADER
-            self._write(body + f"- [ ] {text}\n", f"console: todo: {text[:60]}")
+            self._write(body + f"- [ ] {text}\n", f"workshop: todo: {text[:60]}")
         return {"id": item_id(text), "text": text, "done": False}
 
     def _rewrite(self, tid: str, change, verb: str):
@@ -120,7 +120,7 @@ class Todos:
                 if m and item_id(m[2]) == tid:
                     new = change(m[2])
                     lines[i:i + 1] = [] if new is None else [new]
-                    self._write("\n".join(lines) + "\n", f"console: todo {verb}: {m[2][:60]}")
+                    self._write("\n".join(lines) + "\n", f"workshop: todo {verb}: {m[2][:60]}")
                     return
         raise ValueError("that todo has gone: refresh the page")
 
@@ -211,7 +211,7 @@ class Todos:
         """Refresh the detected list, and commit any change still waiting."""
         with self.scan_lock:
             with self.lock:
-                self._commit("console: update todos")
+                self._commit("workshop: update todos")
             branch = self._branch()
             items, errors = self._scan_git(branch), []
             if github.available():

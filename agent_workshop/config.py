@@ -1,8 +1,8 @@
-"""Console configuration and the console's own small state files.
+"""Workshop configuration and the workshop's own small state files.
 
-Everything the console owns lives under ~/.agent-console/ (override with
-AGENT_CONSOLE_HOME). Deleting that folder loses nothing important: session
-names, the archive list and cached GitHub results. The console never writes to
+Everything the workshop owns lives under ~/.agent-workshop/ (override with
+AGENT_WORKSHOP_HOME). Deleting that folder loses nothing important: session
+names, the archive list and cached GitHub results. The workshop never writes to
 Claude Code's own records under ~/.claude.
 """
 
@@ -13,19 +13,19 @@ import os
 import threading
 from pathlib import Path
 
-CONSOLE_DIR = Path(__file__).resolve().parent.parent  # <monorepo>/console
-DEFAULT_ROOT = CONSOLE_DIR.parent  # <monorepo>
+LEGACY_HOME = Path.home() / ".agent-console"  # the name before the project was called Agent Workshop
 
 DEFAULTS = {
     "port": 8090,
     # Folders the Files tab can browse and where new sessions can start.
-    "workspaces": [{"name": DEFAULT_ROOT.name, "path": str(DEFAULT_ROOT)}],
+    # Left empty, the folder the server was started in is the one workspace.
+    "workspaces": [],  # e.g. [{"name": "myrepo", "path": "~/code/myrepo"}]
     # GitHub repos to watch for PRs, CI runs and notifications (owner/name).
-    "github_repos": ["owner/myrepo"],
+    "github_repos": [],  # e.g. ["owner/myrepo"]
     # Local checkout for each repo, used to start an agent on a PR.
-    "repo_paths": {"owner/myrepo": str(DEFAULT_ROOT)},
+    "repo_paths": {},  # e.g. {"owner/myrepo": "~/code/myrepo"}
     "claude_cmd": "claude",
-    # Other agent CLIs the console can start: name -> command. Claude Code is always available.
+    # Other agent CLIs the workshop can start: name -> command. Claude Code is always available.
     "agents": {},  # e.g. {"codex": "codex"}
     # The model dropdown for each agent, and what's used when none is chosen
     # (passed as --model). An agent with no list starts on its own default.
@@ -34,11 +34,12 @@ DEFAULTS = {
     "default_agent": "claude",  # changeable from the page; stored in settings.json
     # Machines to watch over SSH, e.g. [{"name": "pi", "ssh": "pi@raspberrypi.local"}]
     "machines": [],
-    # The Todos tab: your list, in this file at the repo root, and how often
+    # The Todos tab: your list, in this file at the root of the first workspace
+    # (or an absolute path), and how often
     # to look for open work (uncommitted changes, failed runs, PRs).
     "todo_file": "TODO.md",
     "todo_scan_minutes": 5,
-    # Network: keep 127.0.0.1 unless you reach the console from another device.
+    # Network: keep 127.0.0.1 unless you reach the workshop from another device.
     "bind": "127.0.0.1",
     # Extra Host headers to accept, e.g. ["agentbox.tailnet-name.ts.net:8090"].
     "allowed_hosts": [],
@@ -46,7 +47,7 @@ DEFAULTS = {
     "token_required": "auto",
     # Where new agents run: "auto" (Herdr if installed, else tmux), "herdr" or "tmux".
     "backend": "auto",
-    "herdr_workspace": "agents",  # Herdr workspace label for console-started agents
+    "herdr_workspace": "agents",  # Herdr workspace label for workshop-started agents
     "herdr_session": "",  # named Herdr session; "" = Herdr's default
     "tmux_session": "agents",
     # Only list transcripts touched within this many days.
@@ -65,26 +66,41 @@ DEFAULTS = {
 }
 
 
-def console_home() -> Path:
-    return Path(os.environ.get("AGENT_CONSOLE_HOME", Path.home() / ".agent-console"))
+def workshop_home() -> Path:
+    return Path(os.environ.get("AGENT_WORKSHOP_HOME", Path.home() / ".agent-workshop"))
+
+
+def migrate_legacy_home() -> bool:
+    """Move ~/.agent-console to ~/.agent-workshop once, leaving a symlink at the
+    old path so worktrees and scripts that recorded it keep working."""
+    new = Path.home() / ".agent-workshop"
+    if os.environ.get("AGENT_WORKSHOP_HOME") or new.exists() or LEGACY_HOME.is_symlink() or not LEGACY_HOME.is_dir():
+        return False
+    LEGACY_HOME.rename(new)
+    LEGACY_HOME.symlink_to(new)
+    return True
 
 
 def claude_home() -> Path:
-    return Path(os.environ.get("AGENT_CONSOLE_CLAUDE_HOME", Path.home() / ".claude"))
+    return Path(os.environ.get("AGENT_WORKSHOP_CLAUDE_HOME", Path.home() / ".claude"))
 
 
 def load_config() -> dict:
     cfg = json.loads(json.dumps(DEFAULTS))
-    path = console_home() / "config.json"
+    path = workshop_home() / "config.json"
     if path.exists():
         try:
             cfg.update(json.loads(path.read_text()))
         except (OSError, ValueError) as e:
-            print(f"agent-console: ignoring unreadable {path}: {e}")
-    # Environment overrides, used by the devbox container.
-    for key, env in (("bind", "AGENT_CONSOLE_BIND"), ("token_required", "AGENT_CONSOLE_TOKEN_REQUIRED")):
+            print(f"agent-workshop: ignoring unreadable {path}: {e}")
+    # Environment overrides, handy in a container.
+    for key, env in (("bind", "AGENT_WORKSHOP_BIND"), ("token_required", "AGENT_WORKSHOP_TOKEN_REQUIRED")):
         if os.environ.get(env):
             cfg[key] = os.environ[env]
+    if os.environ.get("AGENT_WORKSHOP_PORT"):
+        cfg["port"] = int(os.environ["AGENT_WORKSHOP_PORT"])
+    if not cfg["workspaces"]:
+        cfg["workspaces"] = [{"name": Path.cwd().name, "path": str(Path.cwd())}]
     for w in cfg["workspaces"]:
         w["path"] = str(Path(os.path.expanduser(w["path"])).resolve())
     cfg["repo_paths"] = {k: os.path.expanduser(v) for k, v in cfg["repo_paths"].items()}
@@ -92,10 +108,10 @@ def load_config() -> dict:
 
 
 class JsonStore:
-    """A tiny JSON file under console_home(), safe across request threads."""
+    """A tiny JSON file under workshop_home(), safe across request threads."""
 
     def __init__(self, name: str, default):
-        self.path = console_home() / name
+        self.path = workshop_home() / name
         self.default = default
         self.lock = threading.Lock()
 
@@ -121,10 +137,10 @@ class JsonStore:
 
 
 def login_token() -> str:
-    """The console's login token, created on first use (~/.agent-console/token)."""
+    """The workshop's login token, created on first use (~/.agent-workshop/token)."""
     import secrets
 
-    path = console_home() / "token"
+    path = workshop_home() / "token"
     try:
         tok = path.read_text().strip()
         if tok:

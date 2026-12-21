@@ -1,7 +1,7 @@
-# Console Grill tab
+# Workshop Grill tab
 
 Status: approved
-App: console
+App: workshop
 
 ## Problem
 Grilling asks many questions in a chat, where answers are typed one by one and
@@ -11,7 +11,7 @@ answer by clicking, defer, and send back in one go.
 ## Behaviour
 - A **Grill** tab lists grill sessions on the left (newest first, with answered
   count) and shows the selected session's questions on the right.
-- An agent creates a session with `wi grill new <file.json|->` (title, questions
+- An agent creates a session with `agent-workshop grill new <file.json|->` (title, questions
   with options and a recommended index) and prints a link
   `http://127.0.0.1:<port>/#grill/<id>`; opening it selects that session.
 - Each question shows its options as clickable cards, the recommended one marked.
@@ -19,7 +19,7 @@ answer by clicking, defer, and send back in one go.
   Clicking the chosen option again clears the answer.
 - **Send to agent** at the bottom types all unsent answers into the agent's
   session as one message and marks those questions sent. A later round
-  (`wi grill add <id> <file.json|->`) appends new questions to the same session.
+  (`agent-workshop grill add <id> <file.json|->`) appends new questions to the same session.
 - The agent's session is `session_id` if given; otherwise the live session in the
   same `cwd` that was most recently active.
 - Errors: unanswered questions block send (the count is shown); a session with

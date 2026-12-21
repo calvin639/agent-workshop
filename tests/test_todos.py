@@ -1,4 +1,4 @@
-"""The Todos tab: python3 -m unittest discover -s console/tests"""
+"""The Todos tab: python3 -m unittest discover -s tests"""
 
 import subprocess
 import sys
@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agent_console import github, todos  # noqa: E402
+from agent_workshop import github, todos  # noqa: E402
 
 
 class TodosTest(unittest.TestCase):

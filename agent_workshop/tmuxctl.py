@@ -1,8 +1,8 @@
 """Run agents in panes of one tmux session and talk to them through the pane.
 
-Every agent the console starts gets its own window in the tmux session named by
+Every agent the workshop starts gets its own window in the tmux session named by
 `tmux_session` (default "agents"). You can attach from any terminal with
-`tmux attach -t agents` and see exactly what the console sees.
+`tmux attach -t agents` and see exactly what the workshop sees.
 """
 
 from __future__ import annotations

@@ -5,9 +5,9 @@ Where Claude Code looks for skills:
 - <repo>/.claude/skills/<name>/     project level: available in that repo
 - <repo>/<dir>/.claude/skills/...   directory scoped: used when working in <dir>
 
-The monorepo's root .claude/skills/ is the source of truth for shared skills.
+A repo's root .claude/skills/ is the source of truth for shared skills.
 "Install everywhere" symlinks one of them into ~/.claude/skills, so editing the
-repo copy updates every session. The console only ever creates or removes those
+repo copy updates every session. The workshop only ever creates or removes those
 symlinks; it never deletes a real skill folder.
 """
 
@@ -114,7 +114,7 @@ def install(workspaces: list[dict], workspace: str, name: str) -> list[str]:
     for d in dirs:
         dest = d / name
         if dest.exists() and not dest.is_symlink():
-            raise ValueError(f"{dest} already exists and is not a console link; move it first")
+            raise ValueError(f"{dest} already exists and is not a workshop link; move it first")
     done = []
     for d in dirs:
         dest = d / name

@@ -1,5 +1,5 @@
 "use strict";
-// Agent Console page. Plain JS, no build step. Polls the local server.
+// Agent Workshop page. Plain JS, no build step. Polls the local server.
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -37,7 +37,7 @@ function localSet(k, v) { try { localStorage.setItem("ac." + k, v); } catch { /*
 
 async function api(method, path, body) {
   const opts = { method, headers: {} };
-  if (method !== "GET") opts.headers["X-Agent-Console"] = "1";
+  if (method !== "GET") opts.headers["X-Agent-Workshop"] = "1";
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
@@ -106,7 +106,7 @@ async function pollSessions() {
     state.listQuery = q;
     if (data.default_agent) state.meta.default_agent = data.default_agent;
     $("#pulse").classList.remove("stale");
-    if (!data.mux.launcher) banner("Neither Herdr nor tmux is installed, so the console can show sessions but not start or reply to them. brew install herdr");
+    if (!data.mux.launcher) banner("Neither Herdr nor tmux is installed, so the workshop can show sessions but not start or reply to them. brew install herdr");
     notifyNeeds();
     renderList();
     renderDetail();
@@ -120,7 +120,7 @@ function notifyNeeds() {
   const badge = $("#needs-badge");
   badge.hidden = !needs.length;
   badge.textContent = needs.length;
-  document.title = needs.length ? `(${needs.length}) Agent Console` : "Agent Console";
+  document.title = needs.length ? `(${needs.length}) Agent Workshop` : "Agent Workshop";
   const now = new Set(needs.map((s) => s.id));
   if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
     for (const s of needs) {
@@ -748,7 +748,7 @@ async function loadConvo(view, s) {
   let data;
   const el = $(".convo", view.el);
   if (s.no_transcript) {
-    el.innerHTML = `<div class="empty">${esc(s.agent)} doesn't write a transcript the console can read. Follow it in the terminal panel; replies and keys work as usual.</div>`;
+    el.innerHTML = `<div class="empty">${esc(s.agent)} doesn't write a transcript the workshop can read. Follow it in the terminal panel; replies and keys work as usual.</div>`;
     view.showScreen = true;
     return;
   }
@@ -854,7 +854,7 @@ $("#new-dialog").addEventListener("close", () => {
   });
 });
 
-// Paste an image into a message box: it is saved under ~/.agent-console/pastes
+// Paste an image into a message box: it is saved under ~/.agent-workshop/pastes
 // (outside every repo, so never in git) and its absolute path is typed in for the agent.
 function setupPaste(box) {
   box.addEventListener("paste", async (e) => {
@@ -863,7 +863,7 @@ function setupPaste(box) {
     e.preventDefault();
     for (const item of imgs) {
       try {
-        const r = await fetch("/api/paste", { method: "PUT", headers: { "X-Agent-Console": "1", "Content-Type": item.type }, body: item.getAsFile() });
+        const r = await fetch("/api/paste", { method: "PUT", headers: { "X-Agent-Workshop": "1", "Content-Type": item.type }, body: item.getAsFile() });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || "paste failed");
         const at = box.selectionStart ?? box.value.length;
@@ -980,7 +980,7 @@ $("#prs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-pr]");
   if (!b) return;
   const pr = JSON.parse(b.dataset.pr);
-  if (!confirm(`Start an agent on ${pr.repo} #${pr.number}? It gets its own worktree under ~/.agent-console/worktrees.`)) return;
+  if (!confirm(`Start an agent on ${pr.repo} #${pr.number}? It gets its own worktree under ~/.agent-workshop/worktrees.`)) return;
   b.disabled = true;
   act(async () => {
     const r = await api("POST", "/api/prs/start", pr);
@@ -1100,8 +1100,8 @@ $("#file-list").addEventListener("click", async (e) => {
 $("#upload").addEventListener("change", async (e) => {
   for (const file of e.target.files) {
     const url = (overwrite) => `/api/files/upload?${filesQs(state.filesPath, `&name=${encodeURIComponent(file.name)}${overwrite ? "&overwrite=1" : ""}`)}`;
-    let r = await fetch(url(false), { method: "PUT", headers: { "X-Agent-Console": "1" }, body: file });
-    if (r.status === 409 && confirm(`${file.name} exists. Overwrite it?`)) r = await fetch(url(true), { method: "PUT", headers: { "X-Agent-Console": "1" }, body: file });
+    let r = await fetch(url(false), { method: "PUT", headers: { "X-Agent-Workshop": "1" }, body: file });
+    if (r.status === 409 && confirm(`${file.name} exists. Overwrite it?`)) r = await fetch(url(true), { method: "PUT", headers: { "X-Agent-Workshop": "1" }, body: file });
     if (!r.ok && r.status !== 409) banner((await r.json().catch(() => ({}))).error || "upload failed");
   }
   e.target.value = "";
@@ -1114,7 +1114,7 @@ const fmtUp = (s) => (s > 86400 ? Math.floor(s / 86400) + "d " : "") + Math.floo
 async function loadMachines(refresh) {
   const el = $("#machines");
   if (!state.meta.machines.length) {
-    el.innerHTML = `<div class="empty">No machines yet. Add your Pi to <code>~/.agent-console/config.json</code>:<br><code>"machines": [{"name": "pi", "ssh": "pi@raspberrypi.local"}]</code></div>`;
+    el.innerHTML = `<div class="empty">No machines yet. Add your Pi to <code>~/.agent-workshop/config.json</code>:<br><code>"machines": [{"name": "pi", "ssh": "pi@raspberrypi.local"}]</code></div>`;
     return;
   }
   if (!el.innerHTML) el.innerHTML = `<div class="empty">Checking…</div>`;
@@ -1174,8 +1174,8 @@ async function loadUsage() {
     const u = await api("GET", "/api/usage");
     if (u.plan) renderPlan(u.plan);
     $("#usage-hint").textContent = u.priced
-      ? "Cost uses the prices in ~/.agent-console/config.json."
-      : "Tokens from your Claude Code transcripts. On a Max plan these are not billed per token; add per-model prices to ~/.agent-console/config.json to see an API-equivalent cost.";
+      ? "Cost uses the prices in ~/.agent-workshop/config.json."
+      : "Tokens from your Claude Code transcripts. On a Max plan these are not billed per token; add per-model prices to ~/.agent-workshop/config.json to see an API-equivalent cost.";
     const max = Math.max(1, ...u.days.map((d) => d.tokens.output));
     $("#usage-days").innerHTML = `<table><tr><th>Day</th><th class="num">Prompts</th><th class="num">Sessions</th><th class="num">Input</th><th class="num">Cache read</th><th class="num">Cache write</th><th class="num">Output</th><th style="width:30%"></th>${u.priced ? '<th class="num">Cost</th>' : ""}</tr>` +
       u.days.slice().reverse().map((d) => `<tr><td>${esc(d.day)}</td><td class="num">${d.prompts}</td><td class="num">${d.sessions}</td><td class="num">${fmtTok(d.tokens.input)}</td><td class="num">${fmtTok(d.tokens.cache_read)}</td><td class="num">${fmtTok(d.tokens.cache_write)}</td><td class="num">${fmtTok(d.tokens.output)}</td><td><div class="bar" style="width:${(100 * d.tokens.output) / max}%"></div></td>${u.priced ? `<td class="num">$${d.cost.toFixed(2)}</td>` : ""}</tr>`).join("") + "</table>";
@@ -1215,7 +1215,7 @@ function planCard(title, w) {
 function renderPlan(p) {
   if ($("#usage-plan").contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // don't eat a typed value
   $("#usage-plan").innerHTML = `<div class="plan">${planCard("Current session (5 hours)", p.five_hour)}${planCard("Weekly (rolling 7 days)", p.week)}</div>
-    <p class="hint">Counted from this machine's Claude Code transcripts (input, output and cache-write tokens; chats on claude.ai or other machines aren't seen). The plan's real limits aren't published, so read the percentage on claude.ai once and press Set: the console works out your budget from that and tracks the rest.</p>`;
+    <p class="hint">Counted from this machine's Claude Code transcripts (input, output and cache-write tokens; chats on claude.ai or other machines aren't seen). The plan's real limits aren't published, so read the percentage on claude.ai once and press Set: the workshop works out your budget from that and tracks the rest.</p>`;
 }
 
 $("#usage-plan").addEventListener("click", (e) => {
@@ -1316,7 +1316,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleFeed
 renderFeed();
 
 // GitHub events: compare each poll with what was seen before. The first poll only
-// records the current state, so opening the console doesn't announce old runs.
+// records the current state, so opening the workshop doesn't announce old runs.
 async function pollGithub() {
   if (!state.meta?.gh) return;
   const seen = JSON.parse(localGet("gh.seen") || "null");
@@ -1359,7 +1359,7 @@ async function pollGithub() {
 
 // ── boot ──────────────────────────────────────────────────────────────────
 (async function boot() {
-  try { state.meta = await api("GET", "/api/meta"); } catch (e) { banner("Can't reach the console server: " + e.message); return; }
+  try { state.meta = await api("GET", "/api/meta"); } catch (e) { banner("Can't reach the workshop server: " + e.message); return; }
   $("#links").innerHTML = (state.meta.links || []).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join("");
   if (!state.meta.gh) banner("gh is not installed or not on PATH: the GitHub tabs will be empty. brew install gh && gh auth login");
   const tab = localGet("tab");

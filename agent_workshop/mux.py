@@ -10,7 +10,7 @@ Herdr ids look like "w1:p2".
 from __future__ import annotations
 
 from . import herdrctl, tmuxctl
-from .config import console_home
+from .config import workshop_home
 
 
 class MuxError(RuntimeError):
@@ -60,7 +60,7 @@ class Mux:
         which = self.launcher()
         try:
             if which == "herdr":
-                return herdrctl.new_window(self.cfg.get("herdr_workspace", "agents"), cwd, argv, name, str(console_home() / "herdr-server.log"))
+                return herdrctl.new_window(self.cfg.get("herdr_workspace", "agents"), cwd, argv, name, str(workshop_home() / "herdr-server.log"))
             if which == "tmux":
                 return tmuxctl.new_window(self.cfg["tmux_session"], cwd, argv, name)
         except (herdrctl.HerdrError, tmuxctl.TmuxError) as e:

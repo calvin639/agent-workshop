@@ -34,7 +34,7 @@ BUCKET_ORDER = {NEEDS_INPUT: 0, IN_PROGRESS: 1, DONE: 2, CLOSED: 3}
 WAITING_STATUS_WORDS = ("wait", "input", "permission", "approval", "blocked", "ask")
 
 # Text Claude Code's terminal UI shows while it waits on a prompt. Used only for
-# sessions running in a tmux pane, where the console can read the screen.
+# sessions running in a tmux pane, where the workshop can read the screen.
 PROMPT_MARKERS = (
     "Do you want to proceed?",
     "Do you want to make this edit",

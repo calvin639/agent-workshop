@@ -1,12 +1,12 @@
 """Watch other machines (your Raspberry Pi) over SSH: health, jobs, logs.
 
-Configured in ~/.agent-console/config.json:
+Configured in ~/.agent-workshop/config.json:
 
     "machines": [{"name": "pi", "ssh": "pi@raspberrypi.local"}]
 
 `ssh` is anything `ssh` accepts, including a Host alias from ~/.ssh/config
-(e.g. "mypi"). `wi machine add pi mypi` checks it connects and saves it.
-"local" runs the probe on this machine instead (useful when the console runs
+(e.g. "mypi"). `agent-workshop machine add pi mypi` checks it connects and saves it.
+"local" runs the probe on this machine instead (useful when the workshop runs
 on the Pi itself, and in tests).
 
 Each status check is one SSH call that runs a small Python probe on the
@@ -195,6 +195,6 @@ def failure_prompt(machine: dict, job: dict, log_tail: str) -> str:
         f"(ssh {machine['ssh']}) is failing: result={job.get('result')!r}, exit={job.get('exit_status')!r}.\n"
         f"Last log lines:\n```\n{log_tail[-3000:]}\n```\n"
         "Find the cause. You can inspect the machine over ssh (read-only first: logs, unit files, configs). "
-        "If the job's code lives in this repo (see infra/pi/), fix it there with a test where you can, and "
+        "If the job's code lives in this repo, fix it there with a test where you can, and "
         "say exactly how to redeploy it. Ask me before changing anything on the machine itself."
     )

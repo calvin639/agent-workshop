@@ -1,4 +1,4 @@
-"""Grill sessions: python3 -m unittest discover -s console/tests"""
+"""Grill sessions: python3 -m unittest discover -s tests"""
 
 import os
 import sys
@@ -9,8 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agent_console.grills import GrillError, Grills  # noqa: E402
-from agent_console.service import Console, UserError  # noqa: E402
+from agent_workshop.grills import GrillError, Grills  # noqa: E402
+from agent_workshop.service import Workshop, UserError  # noqa: E402
 
 QS = [
     {"title": "Which DB?", "body": "Pick one.", "options": [{"label": "Postgres", "description": "solid"}, {"label": "SQLite"}], "recommended": 1},
@@ -21,7 +21,7 @@ QS = [
 class GrillTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.env = mock.patch.dict(os.environ, {"AGENT_CONSOLE_HOME": self.dir.name})
+        self.env = mock.patch.dict(os.environ, {"AGENT_WORKSHOP_HOME": self.dir.name})
         self.env.start()
         self.g = Grills()
 
@@ -95,12 +95,12 @@ class GrillTest(unittest.TestCase):
             self.g.get("../../etc/passwd")
 
 
-class ConsoleGrillTest(unittest.TestCase):
+class WorkshopGrillTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.env = mock.patch.dict(os.environ, {"AGENT_CONSOLE_HOME": self.dir.name})
+        self.env = mock.patch.dict(os.environ, {"AGENT_WORKSHOP_HOME": self.dir.name})
         self.env.start()
-        self.c = Console.__new__(Console)
+        self.c = Workshop.__new__(Workshop)
         self.c.grills = Grills()
         self.c.mux = mock.Mock()
         rows = [
@@ -126,7 +126,7 @@ class ConsoleGrillTest(unittest.TestCase):
     def test_send_types_one_message_then_refuses_a_repeat(self):
         g = self.c.create_grill("t", QS, cwd="/w")
         self.answer_all(g, {"kind": "option", "index": 0})
-        with mock.patch.object(Console, "send") as send:
+        with mock.patch.object(Workshop, "send") as send:
             self.c.send_grill(g["id"])
             sid, text = send.call_args[0]
         self.assertEqual(sid, "new-session")
@@ -138,7 +138,7 @@ class ConsoleGrillTest(unittest.TestCase):
     def test_a_failed_send_keeps_the_answers_unsent(self):
         g = self.c.create_grill("t", QS, cwd="/w")
         self.answer_all(g, {"kind": "defer"})
-        with mock.patch.object(Console, "send", side_effect=UserError("closed")), self.assertRaises(UserError):
+        with mock.patch.object(Workshop, "send", side_effect=UserError("closed")), self.assertRaises(UserError):
             self.c.send_grill(g["id"])
         self.assertFalse(any(q["sent"] for q in self.c.grills.get(g["id"])["questions"]))
 
