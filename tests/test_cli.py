@@ -114,5 +114,15 @@ class CliTest(unittest.TestCase):
         self.assertTrue((Path(cli.__file__).parent / "skills" / "workshop-grill" / "SKILL.md").is_file())
 
 
+class WriteHeaderTest(unittest.TestCase):
+    def test_new_and_old_header_names_are_accepted_and_nothing_else(self):
+        from agent_workshop.server import write_header_ok
+
+        self.assertTrue(write_header_ok({"X-Agent-Workshop": "1"}))
+        self.assertTrue(write_header_ok({"X-Agent-Console": "1"}))
+        self.assertFalse(write_header_ok({}))
+        self.assertFalse(write_header_ok({"X-Agent-Workshop": "0"}))
+
+
 if __name__ == "__main__":
     unittest.main()

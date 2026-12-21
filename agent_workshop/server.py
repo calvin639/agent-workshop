@@ -27,6 +27,12 @@ from .service import UserError, Workshop
 STATIC = Path(__file__).resolve().parent / "static"
 
 
+def write_header_ok(headers) -> bool:
+    """Every write carries a custom header, which a browser can't add cross-site.
+    X-Agent-Console is the name from before the rename; older clients still send it."""
+    return headers.get("X-Agent-Workshop") == "1" or headers.get("X-Agent-Console") == "1"
+
+
 class Handler(BaseHTTPRequestHandler):
     workshop: Workshop
     port: int
@@ -106,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(403, "bad host")
         # Writes need a custom header: a page on another site can't add one
         # without a CORS preflight, which this server never approves.
-        if method != "GET" and self.headers.get("X-Agent-Workshop") != "1":
+        if method != "GET" and not write_header_ok(self.headers):
             return self.error(403, "missing X-Agent-Workshop header")
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
